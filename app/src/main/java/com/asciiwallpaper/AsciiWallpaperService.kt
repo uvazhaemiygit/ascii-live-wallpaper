@@ -21,6 +21,7 @@ import android.service.wallpaper.WallpaperService
 import android.util.Log
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
+import java.lang.reflect.Method
 import kotlin.math.roundToInt
 
 /**
@@ -71,19 +72,49 @@ class AsciiWallpaperService : WallpaperService() {
         private val appContext: Context = applicationContext
         private val prefs = Prefs.sharedPreferences(appContext)
         private val mainHandler = Handler(Looper.getMainLooper())
-        // A live wallpaper is decorative: when the launcher is drawing or
-        // scrolling, its render thread must yield instead of competing with
-        // the home screen at the same priority. Otherwise a 60/120 fps ASCII
-        // frame can steal just enough CPU to make launcher animations stutter.
+        // A live wallpaper is decorative, but on a modern phone it still needs
+        // normal scheduler priority to hit its frame deadline. Background
+        // priority made the software ASCII pass miss 16.7 ms deadlines on
+        // Tensor-class devices, which used to look like a locked 30 fps mode.
+        // Low-end phones keep the old yielding behaviour.
         private val renderThread = HandlerThread(
             "ascii-render",
-            Process.THREAD_PRIORITY_BACKGROUND
+            if (PerformancePolicy.isLowEnd(appContext)) {
+                Process.THREAD_PRIORITY_BACKGROUND
+            } else {
+                Process.THREAD_PRIORITY_DEFAULT
+            }
         ).apply { start() }
         private val renderHandler = Handler(renderThread.looper)
         private val renderer = AsciiRenderer(appContext)
 
+        // API 26 added a hardware-accelerated wallpaper canvas. The ASCII
+        // pass is mostly full-screen text and blending; that is exactly the
+        // work HWUI is much better at than a software Canvas. The call is
+        // reflective so the Android 4.4 verifier never sees the API 26
+        // method. If an OEM wallpaper surface rejects it, every later frame
+        // quietly falls back to the old software path.
+        private val hardwareCanvasLock: Method? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    SurfaceHolder::class.java.getMethod("lockHardwareCanvas")
+                } catch (_: Throwable) {
+                    null
+                }
+            } else {
+                null
+            }
+        private var hardwareCanvasUnavailable = false
+        private var hardwareCanvasFailures = 0
+
         @Volatile
         private var settings = Prefs.load(appContext)
+        // The render thread asks for the effective settings several times per
+        // frame (scheduler, target rate, renderer). Low-end auto-capping used
+        // to allocate a copy on every one of those calls. Keep the last result
+        // and invalidate it by object identity when preferences change.
+        private var cachedEffectiveSource: WallpaperSettings? = null
+        private var cachedEffectiveSettings: WallpaperSettings? = null
         private var cornerPhase = Prefs.cornerPhase(appContext)
 
         @Volatile
@@ -432,7 +463,6 @@ class AsciiWallpaperService : WallpaperService() {
             val effective = effectiveSettings()
             return when {
                 settings.style == ShapeStyle.FASTFETCH -> 1
-                settings.style == ShapeStyle.ANDROID_LOGO -> 1
                 settings.style == ShapeStyle.PHOTO -> {
                     if (renderer.hasAnimatedMedia()) {
                         minOf(
@@ -460,8 +490,17 @@ class AsciiWallpaperService : WallpaperService() {
             }
         }
 
-        private fun effectiveSettings(): WallpaperSettings =
-            PerformancePolicy.effective(settings, appContext)
+        private fun effectiveSettings(): WallpaperSettings {
+            val source = settings
+            val cached = cachedEffectiveSettings
+            if (cached != null && cachedEffectiveSource === source) {
+                return cached
+            }
+            val result = PerformancePolicy.effective(source, appContext)
+            cachedEffectiveSource = source
+            cachedEffectiveSettings = result
+            return result
+        }
 
         /**
          * Rendering cadence for the frame loop. During a launcher swipe we
@@ -476,11 +515,18 @@ class AsciiWallpaperService : WallpaperService() {
          */
         private fun renderFrameRate(): Int {
             val requested = targetFrameRate()
-            return if (SystemClock.uptimeMillis() < launcherInteractionUntil) {
-                requested.coerceAtMost(LAUNCHER_INTERACTION_FPS)
-            } else {
-                requested
+            if (SystemClock.uptimeMillis() >= launcherInteractionUntil) {
+                return requested
             }
+            // Yielding to the launcher is still useful on weak hardware, but
+            // a 30 fps wall on a 120 Hz Pixel made every page swipe look like
+            // a stutter. Modern devices keep 60 fps during the gesture.
+            val interactionCap = if (PerformancePolicy.isLowEnd(appContext)) {
+                LAUNCHER_INTERACTION_FPS
+            } else {
+                FAST_LAUNCHER_INTERACTION_FPS
+            }
+            return requested.coerceAtMost(interactionCap)
         }
 
         private fun scheduleNextFrame() {
@@ -500,15 +546,12 @@ class AsciiWallpaperService : WallpaperService() {
             if (nextFrameAtMillis == 0L) {
                 nextFrameAtMillis = now
             } else if (nextFrameAtMillis < now) {
-                // If the draw itself overran the interval, drop the missed
-                // slot instead of running back-to-back: a saturated render
-                // thread is exactly what makes the launcher stutter. Plain
-                // scheduler latency with a fast draw is allowed to start now.
-                nextFrameAtMillis = if (lastDrawDurationMillis > interval) {
-                    now + interval
-                } else {
-                    now
-                }
+                // Drop the missed slot but start immediately. Adding another
+                // full interval here turned a 17–20 ms ASCII frame into a
+                // 33–37 ms cadence (an accidental hard lock near 30 fps).
+                // The draw itself already throttles a slower device; the
+                // launcher cap below handles CPU contention separately.
+                nextFrameAtMillis = now
             }
             frameScheduled = true
             renderHandler.postAtTime(frameRunnable, nextFrameAtMillis)
@@ -535,6 +578,35 @@ class AsciiWallpaperService : WallpaperService() {
             renderer.resetFrameClock()
         }
 
+        private fun lockFrameCanvas(holder: SurfaceHolder): Canvas? {
+            if (!hardwareCanvasUnavailable) {
+                val method = hardwareCanvasLock
+                if (method != null) {
+                    try {
+                        val hardware = method.invoke(holder) as? Canvas
+                        if (hardware != null) {
+                            hardwareCanvasFailures = 0
+                            return hardware
+                        }
+                    } catch (t: Throwable) {
+                        // A surface can reject the very first hardware lock
+                        // while it is still being handed to the wallpaper.
+                        // Retry a few frames before giving up for this engine.
+                        hardwareCanvasFailures++
+                        if (hardwareCanvasFailures >= 3) {
+                            hardwareCanvasUnavailable = true
+                            Log.w(
+                                TAG,
+                                "Hardware wallpaper canvas unavailable; using software",
+                                t
+                            )
+                        }
+                    }
+                }
+            }
+            return holder.lockCanvas()
+        }
+
         private fun drawOneFrame(frameTimeNanos: Long) {
             val holder = surfaceHolder
             if (!surfaceReady || !holder.surface.isValid) {
@@ -544,7 +616,7 @@ class AsciiWallpaperService : WallpaperService() {
 
             var canvas: Canvas? = null
             try {
-                canvas = holder.lockCanvas()
+                canvas = lockFrameCanvas(holder)
                 if (canvas != null && surfaceReady) {
                     renderer.renderFrame(
                         canvas = canvas,
@@ -555,6 +627,12 @@ class AsciiWallpaperService : WallpaperService() {
                     )
                 }
             } catch (e: Exception) {
+                // If a hardware canvas rejected a drawing operation, fall
+                // back to the software surface on the next frame instead of
+                // skipping every frame forever.
+                if (canvas?.isHardwareAccelerated == true) {
+                    hardwareCanvasUnavailable = true
+                }
                 Log.w(TAG, "Frame skipped: ${e.message}")
             } finally {
                 if (canvas != null) {
@@ -568,10 +646,11 @@ class AsciiWallpaperService : WallpaperService() {
         }
 
         private fun requestUnlockAnimation() {
-            // The lock/home style uses the unlock event for its pixelated
-            // bridge even when the optional spin/switcheroo effects are off.
+            // The lock/home and hand styles use the unlock event for their
+            // own transitions even when optional spin effects are off.
             if (!settings.unlockAnimationEnabled &&
-                settings.style != ShapeStyle.LOCK_HOME
+                settings.style != ShapeStyle.LOCK_HOME &&
+                settings.style != ShapeStyle.HAND
             ) {
                 return
             }
@@ -588,7 +667,8 @@ class AsciiWallpaperService : WallpaperService() {
 
         private fun performUnlockAnimationOnRenderThread() {
             if (!settings.unlockAnimationEnabled &&
-                settings.style != ShapeStyle.LOCK_HOME
+                settings.style != ShapeStyle.LOCK_HOME &&
+                settings.style != ShapeStyle.HAND
             ) {
                 return
             }
@@ -751,5 +831,6 @@ class AsciiWallpaperService : WallpaperService() {
         private const val CHARGING_GREEN = 0xFF6DFF82.toInt()
         private const val LAUNCHER_INTERACTION_MS = 750L
         private const val LAUNCHER_INTERACTION_FPS = 30
+        private const val FAST_LAUNCHER_INTERACTION_FPS = 60
     }
 }

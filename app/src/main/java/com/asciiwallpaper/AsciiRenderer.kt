@@ -8,8 +8,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.BatteryManager
+import android.os.SystemClock
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -30,8 +35,6 @@ import kotlin.math.roundToInt
 class AsciiRenderer(private val context: Context? = null) {
     companion object {
         private const val CAMERA_DISTANCE = 7f
-        private const val FUSILLI_RADIUS_FRACTION = 0.25f
-        private const val CUBE_RADIUS_FRACTION = 0.21f
         private const val BIG_CUBE_WIDTH_FRACTION = 0.94f
         private const val BIG_CUBE_HEIGHT_FRACTION = 0.90f
         private const val MAX_DT_SECONDS = 0.10f
@@ -42,7 +45,6 @@ class AsciiRenderer(private val context: Context? = null) {
         private const val SPIN_BOOST_DECAY_SECONDS = 2.30f
         private const val DNA_SPEED_SCALE = 1.35f
         private const val BLACK_HOLE_SPEED_SCALE = 1.10f
-        private const val DUCK_SPEED_SCALE = 1.25f
         private const val DONUT_X_SPEED_SCALE = 1.10f
         private const val DONUT_Y_SPEED_SCALE = 0.78f
         private const val BLACK_HOLE_SPIN_BOOST = 3.0f
@@ -50,6 +52,8 @@ class AsciiRenderer(private val context: Context? = null) {
         private const val MAX_SCENE_HEIGHT = 1800
         private const val SAMPLES_PER_CHAR = 3
         private const val SPECTRUM_RETRY_NANOS = 5_000_000_000L
+        private const val HAND_UNLOCK_SECONDS = 0.95f
+        private const val HAND_LYRICS_POSE_SECONDS = 0.65f
 
         // Направления на источник света. Свет зафиксирован в мире, поэтому
         // при вращении фигуры грани естественно меняют яркость.
@@ -58,20 +62,26 @@ class AsciiRenderer(private val context: Context? = null) {
     }
 
     private val asciiFilter = AsciiFilter(context)
-    private val fusilliMesh = FusilliMesh.create()
     private val cubeMesh = CubeMesh.create()
     private val dnaScene = DnaSceneRenderer()
     private val blackHoleScene = BlackHoleSceneRenderer()
-    private val duckScene = DuckSceneRenderer()
     private val donutScene = DonutSceneRenderer()
     private val cosmosScene = CosmosSceneRenderer()
     private val snowScene = SnowSceneRenderer()
     private val waveScene = WaveSceneRenderer()
+    private val bubbleScene = BubbleSceneRenderer()
+    private val nothingGlyphScene = NothingGlyphRenderer()
+    private val nothingPuckScene = NothingPuckRenderer()
+    private val tesseractScene = TesseractSceneRenderer()
+    private val tunnelScene = TunnelSceneRenderer()
+    private val aiScene = AiSceneRenderer()
+    private val handScene = HandSceneRenderer(context)
     private val fastfetchRenderer = FastfetchRenderer(context)
-    private val androidLogoRenderer = AndroidLogoRenderer(context)
+    private val lyricsSubtitleRenderer = LyricsSubtitleRenderer(context)
     private val musicSignal = MusicSignal(context)
     private val audioSpectrum = AudioSpectrumSource(context)
     private val realSpectrumLevels = FloatArray(AudioSpectrumSource.BAND_COUNT)
+    private val realLoudnessValues = FloatArray(2)
     private var renderingActive = true
     private var spectrumMusicActive = false
     private var spectrumRetryAtNanos = 0L
@@ -81,11 +91,37 @@ class AsciiRenderer(private val context: Context? = null) {
     private var sceneCanvas: Canvas? = null
     private var sceneWidth = 0
     private var sceneHeight = 0
+    private var colorSceneBitmap: Bitmap? = null
+    private var colorSceneCanvas: Canvas? = null
+    private var colorSceneWidth = 0
+    private var colorSceneHeight = 0
     private var charging = false
     private var batteryPercent = 50
     private var mediaFrameSet: MediaAsciiStore.FrameSet? = null
+    private var photoColorBitmap: Bitmap? = null
     private var lockMediaFrameSet: MediaAsciiStore.FrameSet? = null
     private var homeMediaFrameSet: MediaAsciiStore.FrameSet? = null
+    private var handMediaFrameSet: MediaAsciiStore.FrameSet? = null
+    private var handStillBitmap: Bitmap? = null
+    private var handFrameBitmap: Bitmap? = null
+    // 0 = tilted lock-screen corners, 1 = upright/unlocked composition.
+    private var handPose = 0f
+    private var handPoseFrom = 0f
+    private var handPoseTarget = 0f
+    private var handPoseStartNanos = 0L
+    private var handPoseDurationNanos = 950_000_000f
+    private var handPoseInitialized = false
+    private var activeLyrics: Lyrics? = null
+    private var lyricsTrackKey: String? = null
+    private var lyricsTrackInfo: LyricsTrack? = null
+    private var lyricsSourceTitle: String? = null
+    private var lyricsSourceArtist: String? = null
+    private var lyricsSourceDurationMs = -1L
+    private var lyricsPositionMs = 0L
+    private var lyricsShift = 0f
+    private var lyricsShiftFrom = 0f
+    private var lyricsShiftTarget = 0f
+    private var lyricsShiftStartNanos = 0L
     private var locked = false
     private var lockHomeTransitionStartNanos = 0L
     private var lockHomeTransitionPending = false
@@ -132,7 +168,8 @@ class AsciiRenderer(private val context: Context? = null) {
     private var bigCubeAngle = 12f
     private var dnaSpin = 0f
     private var blackHoleSpin = 0f
-    private var duckSpin = 0f
+    private var tunnelSpin = 0f
+    private var tunnelTravel = 0f
     private var donutSpinX = 34f
     private var donutSpinY = 9f
     private var bigCubeOffsetX = 0f
@@ -189,6 +226,38 @@ class AsciiRenderer(private val context: Context? = null) {
         style = Paint.Style.FILL
         isAntiAlias = false
     }
+    private val fogPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var fogShader: Shader? = null
+    private var fogShaderWidth = -1
+    private var fogShaderHeight = -1
+    private var fogShaderVisibility = -1
+
+    private val goonPaint = Paint().apply {
+        isAntiAlias = true
+        isFilterBitmap = true
+        isDither = true
+    }
+    private val goonDestination = Rect()
+    private val goonLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val goonLabelBackground = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
+    private val goonLabelMetrics = Paint.FontMetrics()
+    private val handLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val handLabelBackground = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
+    private val handLabelMetrics = Paint.FontMetrics()
+    private var goonBitmap: Bitmap? = null
+    private var goonLoadedRevision = -1
     private val edgePaint = Paint().apply {
         style = Paint.Style.STROKE
         color = 0xFFF4FFF4.toInt()
@@ -213,6 +282,7 @@ class AsciiRenderer(private val context: Context? = null) {
         // still noticing every real settings/media revision change.
         if (newSettings === settings || newSettings == settings) return
         val clean = newSettings.sanitized()
+        val previousActiveStyle = activeStyle()
         val styleChanged = clean.style != settings.style
         val revisionChanged = clean.photoRevision != settings.photoRevision
         val lockRevisionChanged =
@@ -221,6 +291,11 @@ class AsciiRenderer(private val context: Context? = null) {
         val homeRevisionChanged =
             clean.homeMediaRevision != settings.homeMediaRevision ||
                 clean.homeMediaAnimated != settings.homeMediaAnimated
+        val handRevisionChanged =
+            clean.handMediaRevision != settings.handMediaRevision ||
+                clean.handMediaAnimated != settings.handMediaAnimated
+        val goonChanged = clean.goonRevision != settings.goonRevision ||
+            clean.goonEnabled != settings.goonEnabled
 
         if (styleChanged) {
             unlockEffectStyle = null
@@ -239,9 +314,41 @@ class AsciiRenderer(private val context: Context? = null) {
                 musicSignal.reset()
                 waveScene.onShown(charging, batteryPercent)
             }
+            if (clean.style == ShapeStyle.NOTHING_GLYPHS ||
+                clean.style == ShapeStyle.NOTHING_PUCK ||
+                clean.style == ShapeStyle.HAND
+            ) {
+                musicSignal.reset()
+            }
         }
         settings = clean
+        if (activeStyle() != previousActiveStyle) {
+            unlockEffectStyle = null
+            unlockEffectStartNanos = 0L
+            musicSignal.reset()
+            if (activeStyle() == ShapeStyle.WAVES) {
+                waveScene.onShown(charging, batteryPercent)
+            }
+        }
         syncSpectrumCapture()
+
+        if (goonChanged) {
+            goonBitmap?.recycle()
+            goonBitmap = null
+            goonLoadedRevision = clean.goonRevision
+            if (clean.goonEnabled) {
+                goonBitmap = context?.let { GoonStore.load(it) }
+            }
+        } else if (clean.goonEnabled &&
+            goonBitmap == null &&
+            goonLoadedRevision != clean.goonRevision
+        ) {
+            // The very first frame can arrive after a process restart with an
+            // unchanged revision. Load once, and remember even a failed load
+            // so a missing file never triggers IO on every frame.
+            goonLoadedRevision = clean.goonRevision
+            goonBitmap = context?.let { GoonStore.load(it) }
+        }
 
         if (revisionChanged) {
             mediaFrameSet = context?.let {
@@ -251,6 +358,9 @@ class AsciiRenderer(private val context: Context? = null) {
                 context?.let { PhotoAsciiStore.load(it, clean.photoRevision) }
             } else {
                 null
+            }
+            photoColorBitmap = context?.let {
+                PhotoAsciiStore.loadColor(it, clean.photoRevision)
             }
         }
         if (lockRevisionChanged) {
@@ -281,10 +391,54 @@ class AsciiRenderer(private val context: Context? = null) {
                 null
             }
         }
+        if (handRevisionChanged) {
+            handMediaFrameSet = if (clean.handMediaRevision != 0) {
+                context?.let {
+                    MediaAsciiStore.loadFrameSet(
+                        it,
+                        clean.handMediaRevision,
+                        clean.handMediaAnimated,
+                        MediaSlot.HAND
+                    )
+                }
+            } else {
+                null
+            }
+            handStillBitmap = if (clean.handMediaRevision != 0 && !clean.handMediaAnimated) {
+                context?.let {
+                    PhotoAsciiStore.loadColor(it, clean.handMediaRevision, MediaSlot.HAND)
+                }
+            } else {
+                null
+            }
+        }
+        if (clean.musicMetadataEnabled || clean.lyricsEnabled) {
+            context?.let { MusicMetadataStore.restore(it) }
+        }
+        if (!clean.lyricsEnabled ||
+            (clean.style != ShapeStyle.HAND &&
+                clean.style != ShapeStyle.NOTHING_GLYPHS)
+        ) {
+            activeLyrics = null
+        }
         if (styleChanged) {
             lockHomeTransitionStartNanos = 0L
             lockHomeTransitionPending = false
+            handPose = if (locked) 0f else 1f
+            handPoseFrom = handPose
+            handPoseTarget = handPose
+            handPoseStartNanos = 0L
         }
+    }
+
+    /**
+     * The style that is visible right now. SCENE_PAIR picks the lock side
+     * while the keyguard is up and the home side after unlocking.
+     */
+    private fun activeStyle(): ShapeStyle {
+        if (settings.style != ShapeStyle.SCENE_PAIR) return settings.style
+        val chosen = if (locked) settings.lockScene else settings.homeScene
+        return if (chosen in ShapeStyle.scenePickerOptions) chosen else settings.homeScene
     }
 
     /**
@@ -303,12 +457,39 @@ class AsciiRenderer(private val context: Context? = null) {
      */
     fun setLocked(value: Boolean) {
         if (locked == value) return
+        val previousActiveStyle = activeStyle()
         locked = value
+        val newActiveStyle = activeStyle()
         // The actual home/lock transition starts from onUnlock(), when the
         // wallpaper is (or is about to become) visible. This avoids losing
         // the whole animation while the surface is still hidden.
         lockHomeTransitionStartNanos = 0L
         lockHomeTransitionPending = !value && settings.style == ShapeStyle.LOCK_HOME
+        if (!handPoseInitialized) {
+            handPoseInitialized = true
+            // The first keyguard state can arrive after updateSettings()
+            // initialised the pose for an unlocked screen. Start the HAND
+            // composition in its tilted lock-screen layout instead of
+            // animating into it from the upright pose on the very first
+            // locked frame.
+            if (value && settings.style == ShapeStyle.HAND &&
+                activeLyrics == null
+            ) {
+                handPose = 0f
+                handPoseFrom = 0f
+                handPoseTarget = 0f
+                handPoseStartNanos = 0L
+            }
+        }
+        if (newActiveStyle != previousActiveStyle) {
+            unlockEffectStyle = null
+            unlockEffectStartNanos = 0L
+            musicSignal.reset()
+            if (newActiveStyle == ShapeStyle.WAVES) {
+                waveScene.onShown(charging, batteryPercent)
+            }
+            syncSpectrumCapture()
+        }
     }
 
     fun isLocked(): Boolean = locked
@@ -325,11 +506,36 @@ class AsciiRenderer(private val context: Context? = null) {
 
     fun release() {
         audioSpectrum.stop()
+        goonBitmap?.recycle()
+        goonBitmap = null
+        handFrameBitmap?.recycle()
+        handFrameBitmap = null
+        colorSceneBitmap?.recycle()
+        colorSceneBitmap = null
+        sceneBitmap?.recycle()
+        sceneBitmap = null
+        handScene.release()
+        lyricsSubtitleRenderer.reset()
+        activeLyrics = null
+        lyricsTrackKey = null
+        lyricsTrackInfo = null
+        lyricsSourceTitle = null
+        lyricsSourceArtist = null
+        lyricsSourceDurationMs = -1L
+        handPose = 0f
+        handPoseFrom = 0f
+        handPoseTarget = 0f
+        handPoseStartNanos = 0L
+        lyricsShift = 0f
+        lyricsShiftFrom = 0f
+        lyricsShiftTarget = 0f
+        lyricsShiftStartNanos = 0L
     }
 
     private fun syncSpectrumCapture() {
+        val style = activeStyle()
         val wantsSpectrum = renderingActive &&
-            settings.style == ShapeStyle.WAVES &&
+            (style == ShapeStyle.WAVES || style == ShapeStyle.NOTHING_PUCK) &&
             settings.realSpectrumEnabled
         if (!wantsSpectrum) {
             spectrumMusicActive = false
@@ -356,6 +562,48 @@ class AsciiRenderer(private val context: Context? = null) {
         }
     }
 
+    /**
+     * Keeps the optional Visualizer alive while music is playing: for WAVES it
+     * feeds the FFT spectrum, for NOTHING_PUCK it feeds the right-arc loudness
+     * meter. Nothing Phone 1 keeps its permission-free random music script.
+     */
+    private fun updateSpectrumStream(timeNanos: Long) {
+        if (!settings.realSpectrumEnabled) {
+            if (spectrumMusicActive) {
+                spectrumMusicActive = false
+                spectrumRetryAtNanos = 0L
+                audioSpectrum.stop()
+            }
+            return
+        }
+        if (musicSignal.isPlaying) {
+            val unhealthy = !audioSpectrum.isAvailable ||
+                !audioSpectrum.hasRecentFft()
+            val dueForRetry = unhealthy && timeNanos >= spectrumRetryAtNanos
+            if (!spectrumMusicActive || dueForRetry) {
+                spectrumMusicActive = true
+                if (audioSpectrum.isAvailable) {
+                    audioSpectrum.stop()
+                }
+                audioSpectrum.start()
+                spectrumRetryAtNanos = timeNanos + SPECTRUM_RETRY_NANOS
+            }
+        } else if (spectrumMusicActive) {
+            spectrumMusicActive = false
+            spectrumRetryAtNanos = 0L
+            audioSpectrum.stop()
+        }
+    }
+
+    private fun readSpectrumLevels(): FloatArray? =
+        if (settings.realSpectrumEnabled &&
+            audioSpectrum.readInto(realSpectrumLevels)
+        ) {
+            realSpectrumLevels
+        } else {
+            null
+        }
+
     fun hasAnimatedMedia(): Boolean = mediaFrameSet != null
 
     /**
@@ -381,9 +629,6 @@ class AsciiRenderer(private val context: Context? = null) {
     fun isLockHomeTransitionActive(): Boolean = lockHomeTransitionActive()
 
     fun needsContinuousRendering(): Boolean {
-        // The Android logo is deliberately static: the same fastfetch ASCII
-        // artwork is drawn once and only redrawn for a setting/surface change.
-        if (settings.style == ShapeStyle.ANDROID_LOGO) return false
         if (settings.style == ShapeStyle.PHOTO) return mediaFrameSet != null
         if (settings.style == ShapeStyle.LOCK_HOME) {
             if (!locked && lockHomeTransitionActive()) return true
@@ -428,6 +673,11 @@ class AsciiRenderer(private val context: Context? = null) {
      */
     fun onUnlock(phase: Int, timeNanos: Long) {
         cornerPhase = phase and 1
+        val unlockStyle = if (settings.style == ShapeStyle.SCENE_PAIR) {
+            settings.homeScene
+        } else {
+            settings.style
+        }
         when {
             settings.style == ShapeStyle.LOCK_HOME -> {
                 // The lock/home animation is the transition itself; there is
@@ -445,9 +695,16 @@ class AsciiRenderer(private val context: Context? = null) {
                 lockHomeTransitionPending = false
             }
 
-            settings.style == ShapeStyle.PHOTO ||
-                settings.style == ShapeStyle.ANDROID_LOGO ||
-                settings.style == ShapeStyle.FASTFETCH -> {
+            unlockStyle == ShapeStyle.HAND -> {
+                // The hand composition straightens and slides into place.
+                // updateLyricsState() animates handPose towards the upright
+                // pose on the next frame (and then starts the lyrics shift).
+                unlockEffectStyle = null
+                unlockEffectStartNanos = 0L
+            }
+
+            unlockStyle == ShapeStyle.PHOTO ||
+                unlockStyle == ShapeStyle.FASTFETCH -> {
                 // Static styles should not rotate or sparkle. Their
                 // lock-screen toggle is hidden, but a stale broadcast must
                 // still be harmless.
@@ -462,7 +719,7 @@ class AsciiRenderer(private val context: Context? = null) {
             }
 
             else -> {
-                unlockEffectStyle = settings.style
+                unlockEffectStyle = unlockStyle
                 unlockEffectStartNanos = timeNanos
             }
         }
@@ -510,41 +767,12 @@ class AsciiRenderer(private val context: Context? = null) {
 
         advanceRotation(dt, timeNanos)
         updateCornerAnimation(timeNanos)
+        val visibleStyle = activeStyle()
         val waveSpeed = (settings.speedDegPerSec / 9f).coerceIn(0.25f, 5f)
         val waveTime = elapsedSeconds * waveSpeed
-        if (settings.style == ShapeStyle.WAVES) {
+        if (visibleStyle == ShapeStyle.WAVES) {
             musicSignal.poll(timeNanos)
-            if (settings.realSpectrumEnabled) {
-                if (musicSignal.isPlaying) {
-                    val unhealthy = !audioSpectrum.isAvailable ||
-                        !audioSpectrum.hasRecentFft()
-                    val dueForRetry = unhealthy &&
-                        timeNanos >= spectrumRetryAtNanos
-                    if (!spectrumMusicActive || dueForRetry) {
-                        // Start only when playback actually begins. A failure
-                        // or a Visualizer that stops delivering callbacks is
-                        // retried after a pause, not on every frame.
-                        spectrumMusicActive = true
-                        if (audioSpectrum.isAvailable) {
-                            audioSpectrum.stop()
-                        }
-                        audioSpectrum.start()
-                        spectrumRetryAtNanos =
-                            timeNanos + SPECTRUM_RETRY_NANOS
-                    }
-                } else if (spectrumMusicActive) {
-                    spectrumMusicActive = false
-                    spectrumRetryAtNanos = 0L
-                    audioSpectrum.stop()
-                }
-            }
-            val realSpectrum = if (settings.realSpectrumEnabled &&
-                audioSpectrum.readInto(realSpectrumLevels)
-            ) {
-                realSpectrumLevels
-            } else {
-                null
-            }
+            updateSpectrumStream(timeNanos)
             waveScene.advance(
                 dt = dt,
                 charging = charging,
@@ -552,12 +780,26 @@ class AsciiRenderer(private val context: Context? = null) {
                 musicActive = musicSignal.isPlaying,
                 musicVolume = musicSignal.volume,
                 timeSeconds = waveTime,
-                realSpectrum = realSpectrum
+                realSpectrum = readSpectrumLevels()
             )
+        } else if (visibleStyle == ShapeStyle.NOTHING_GLYPHS ||
+            visibleStyle == ShapeStyle.NOTHING_PUCK
+        ) {
+            musicSignal.poll(timeNanos)
+            if (visibleStyle == ShapeStyle.NOTHING_PUCK) {
+                // Real loudness for the right arc when opted in; the left arcs
+                // keep the same random light script as Nothing Phone 1.
+                updateSpectrumStream(timeNanos)
+            }
+        } else if (visibleStyle == ShapeStyle.HAND) {
+            musicSignal.poll(timeNanos)
         }
+
+        updateLyricsState(timeNanos)
 
         if (settings.style == ShapeStyle.LOCK_HOME) {
             drawLockHome(canvas, width, height, timeNanos)
+            finishFrame(canvas, width, height, timeNanos)
             return
         }
 
@@ -570,20 +812,10 @@ class AsciiRenderer(private val context: Context? = null) {
                 glyphColorArgb = effectiveGlyphColor(),
                 backgroundColorArgb = settings.backgroundColorArgb,
                 symbolStyle = settings.symbolStyle,
-                charging = charging
+                charging = charging,
+                pixelFillEnabled = settings.pixelFillEnabled
             )
-            return
-        }
-
-        if (settings.style == ShapeStyle.ANDROID_LOGO) {
-            androidLogoRenderer.draw(
-                canvas = canvas,
-                width = width,
-                height = height,
-                glyphColorArgb = effectiveGlyphColor(),
-                backgroundColorArgb = settings.backgroundColorArgb,
-                symbolStyle = settings.symbolStyle
-            )
+            finishFrame(canvas, width, height, timeNanos)
             return
         }
 
@@ -603,8 +835,14 @@ class AsciiRenderer(private val context: Context? = null) {
                 backgroundColorArgb = settings.backgroundColorArgb,
                 fit = settings.photoFit,
                 symbolStyle = settings.symbolStyle,
-                samplesPerAxis = if (settings.targetFps >= 90) 2 else 3
+                samplesPerAxis = if (settings.targetFps >= 90) 2 else 3,
+                colorPixels = frameSet.colorFrames?.getOrNull(frameIndex),
+                colorWidth = frameSet.colorWidth,
+                colorHeight = frameSet.colorHeight,
+                pixelFillEnabled = settings.pixelFillEnabled,
+                mediaColorEnabled = settings.mediaColorEnabled
             )
+            finishFrame(canvas, width, height, timeNanos)
             return
         }
 
@@ -614,7 +852,56 @@ class AsciiRenderer(private val context: Context? = null) {
         val bitmap = sceneBitmap ?: return
         val scene = sceneCanvas ?: return
         scene.drawColor(Color.BLACK)
-        drawObjects(scene, sceneWidth, sceneHeight, timeNanos, columns)
+        // AI uses a black colour mask that only contains its running pulses.
+        // AsciiFilter colours non-black cells with the pulse colour and falls
+        // back to the normal glyph colour everywhere else, so the wires stay
+        // in the regular glyph colour.
+        val aiColorBitmap: Bitmap? = if (visibleStyle == ShapeStyle.AI) {
+            ensureColorScene(sceneWidth, sceneHeight)
+        } else {
+            null
+        }
+        val aiColorCanvas: Canvas? = if (aiColorBitmap != null &&
+            !aiColorBitmap.isRecycled
+        ) {
+            colorSceneCanvas?.also { it.drawColor(Color.BLACK) }
+        } else {
+            null
+        }
+        drawObjects(
+            canvas = scene,
+            colorCanvas = aiColorCanvas,
+            width = sceneWidth,
+            height = sceneHeight,
+            timeNanos = timeNanos,
+            columns = columns,
+            style = visibleStyle
+        )
+        val mediaColorActive = settings.mediaColorEnabled &&
+            (visibleStyle == ShapeStyle.PHOTO || visibleStyle == ShapeStyle.HAND)
+        var colorScene: Bitmap? = null
+        if (visibleStyle == ShapeStyle.AI && aiColorCanvas != null) {
+            colorScene = aiColorBitmap
+        }
+        if (visibleStyle == ShapeStyle.PHOTO &&
+            settings.mediaColorEnabled &&
+            photoColorBitmap != null
+        ) {
+            colorScene = ensureColorScene(sceneWidth, sceneHeight)
+            val colorCanvas = colorSceneCanvas
+            val colorBitmap = photoColorBitmap
+            if (colorCanvas != null && colorBitmap != null &&
+                !colorBitmap.isRecycled && !colorScene.isRecycled
+            ) {
+                colorCanvas.drawColor(Color.BLACK)
+                drawPhotoTo(
+                    colorCanvas,
+                    sceneWidth,
+                    sceneHeight,
+                    colorBitmap
+                )
+            }
+        }
 
         asciiFilter.draw(
             canvas = canvas,
@@ -624,12 +911,17 @@ class AsciiRenderer(private val context: Context? = null) {
             requestedColumns = columns,
             glyphColorArgb = effectiveGlyphColor(),
             backgroundColorArgb = settings.backgroundColorArgb,
-            photoRamp = settings.style == ShapeStyle.PHOTO,
-            symbolStyle = settings.symbolStyle
+            photoRamp = visibleStyle == ShapeStyle.PHOTO,
+            symbolStyle = settings.symbolStyle,
+            pixelFillEnabled = settings.pixelFillEnabled,
+            mediaColorEnabled = mediaColorActive || colorScene != null,
+            colorScene = colorScene,
+            colorMaskMode = visibleStyle == ShapeStyle.AI
         )
-        if (settings.style == ShapeStyle.WAVES) {
+        if (visibleStyle == ShapeStyle.WAVES) {
             drawBatteryOverlay(canvas, width, height)
         }
+        finishFrame(canvas, width, height, timeNanos)
     }
 
     /**
@@ -654,11 +946,394 @@ class AsciiRenderer(private val context: Context? = null) {
     }
 
     /**
+     * Everything after the actual style frame: fog first, then the full-colour
+     * Goon Corner photo and its label. Keeping this in one place guarantees
+     * that fog also works for photo, fastfetch, lock/home and the new styles,
+     * while the imported corner image is never converted to ASCII.
+     */
+    private fun finishFrame(canvas: Canvas, width: Int, height: Int, timeNanos: Long) {
+        drawFog(canvas, width, height)
+        drawHandMusicLabel(canvas, width, height)
+        drawLyricsOverlay(canvas, width, height, timeNanos)
+        drawGoonOverlay(canvas, width, height)
+    }
+
+    /**
+     * Resolves the current track's synced lyrics while the opt-in subtitles
+     * toggle is enabled for HAND or NOTHING (main glyph). Nothing is requested
+     * for other styles, when no playback session is available, when playback
+     * is paused, or when the toggle is off, so every existing scene keeps its
+     * exact behaviour and the app makes no network requests otherwise.
+     *
+     * Subtitles are strictly a playing-state overlay: pausing hides them and
+     * lets the HAND composition return to its normal layout. HAND can show
+     * subtitles on the lock screen only when [WallpaperSettings.lyricsOnLockScreen]
+     * is enabled, and on the home screen only when
+     * [WallpaperSettings.lyricsOnHomeScreen] is enabled; NOTHING (main glyph)
+     * always shows them there. After an unlock the HAND composition first
+     * straightens into place, and only then glides up and fades the subtitle
+     * block in. If home-screen subtitles are off, the unlocked composition
+     * smoothly returns from the lifted lyrics layout to the centre instead.
+     */
+    private fun updateLyricsState(timeNanos: Long) {
+        val style = settings.style
+        val eligible = style == ShapeStyle.HAND ||
+            style == ShapeStyle.NOTHING_GLYPHS
+        var found: Lyrics? = null
+        var position = 0L
+        if (settings.lyricsEnabled && eligible && context != null) {
+            val playback = MusicMetadataStore.playback()
+            if (playback.known && playback.playing) {
+                val trackInfo = MusicMetadataStore.snapshot()
+                // Normalising the title/artist and building the cache key
+                // runs regexes; do it only when the track or its duration
+                // changes instead of on every rendered frame.
+                val trackTextChanged =
+                    trackInfo.title != lyricsSourceTitle ||
+                        trackInfo.artist != lyricsSourceArtist
+                // A metadata-less poll can temporarily report duration 0;
+                // never rebuild the lyrics key for a zero after a real
+                // duration was already known. This keeps the same cached
+                // lyric version and avoids resetting the subtitle animation.
+                val durationChanged = playback.durationMs > 0L &&
+                    playback.durationMs != lyricsSourceDurationMs
+                if (trackTextChanged || durationChanged) {
+                    lyricsSourceTitle = trackInfo.title
+                    lyricsSourceArtist = trackInfo.artist
+                    lyricsSourceDurationMs = playback.durationMs
+                    lyricsTrackInfo = LyricsRepository.buildTrack(
+                        trackInfo.title,
+                        trackInfo.artist,
+                        playback.durationMs
+                    )
+                    lyricsTrackKey = lyricsTrackInfo?.cacheKey
+                    activeLyrics = null
+                }
+                val track = lyricsTrackInfo
+                val key = lyricsTrackKey
+                if (track != null && key != null) {
+                    val snapshot = try {
+                        LyricsRepository.request(context, track)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    val lyrics = if (snapshot != null && snapshot.key == key) {
+                        snapshot.lyrics
+                    } else {
+                        null
+                    }
+                    if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                        val allowed = when (style) {
+                            ShapeStyle.NOTHING_GLYPHS -> true
+                            ShapeStyle.HAND -> if (locked) {
+                                settings.lyricsOnLockScreen
+                            } else {
+                                // Wait until the unlock animation finished so
+                                // hands visibly settle first, then glide up.
+                                // With home-screen subtitles off, activeLyrics
+                                // stays null after unlock, so handPose settles
+                                // upright and lyricsShift glides back to 0.
+                                settings.lyricsOnHomeScreen &&
+                                    handPose >= 0.999f
+                            }
+                            else -> false
+                        }
+                        if (allowed) {
+                            found = lyrics
+                            position = playback.positionAt(
+                                SystemClock.elapsedRealtime()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        activeLyrics = found
+        lyricsPositionMs = position
+
+        // Animate the HAND composition pose: upright when unlocked (or when
+        // lockscreen lyrics are actually visible), tilted corners otherwise.
+        val poseTarget = when {
+            !locked -> 1f
+            style == ShapeStyle.HAND && activeLyrics != null -> 1f
+            else -> 0f
+        }
+        if (poseTarget != handPoseTarget) {
+            handPoseFrom = handPose
+            handPoseTarget = poseTarget
+            handPoseStartNanos = timeNanos
+            handPoseDurationNanos = if (!locked && poseTarget > handPose) {
+                HAND_UNLOCK_SECONDS * 1_000_000_000f
+            } else {
+                HAND_LYRICS_POSE_SECONDS * 1_000_000_000f
+            }
+        }
+        if (handPose != handPoseTarget) {
+            val elapsed = timeNanos - handPoseStartNanos
+            val t = if (handPoseStartNanos == 0L) {
+                1f
+            } else {
+                (elapsed / handPoseDurationNanos).coerceIn(0f, 1f)
+            }
+            handPose = handPoseFrom + (handPoseTarget - handPoseFrom) * t
+            if (t >= 1f) handPose = handPoseTarget
+        }
+
+        // Only HAND moves its composition; NOTHING keeps its glyph layout.
+        val target = if (found != null && style == ShapeStyle.HAND) 1f else 0f
+        if (target != lyricsShiftTarget) {
+            lyricsShiftFrom = lyricsShift
+            lyricsShiftTarget = target
+            lyricsShiftStartNanos = timeNanos
+        }
+        if (lyricsShift != lyricsShiftTarget) {
+            val elapsed = timeNanos - lyricsShiftStartNanos
+            val t = if (lyricsShiftStartNanos == 0L) {
+                1f
+            } else {
+                (elapsed / 550_000_000f).coerceIn(0f, 1f)
+            }
+            val eased = t * t * (3f - 2f * t)
+            lyricsShift = lyricsShiftFrom +
+                (lyricsShiftTarget - lyricsShiftFrom) * eased
+            if (t >= 1f) lyricsShift = lyricsShiftTarget
+        }
+    }
+
+    private fun drawLyricsOverlay(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        timeNanos: Long
+    ) {
+        val lyrics = activeLyrics ?: return
+        val style = settings.style
+        val color = effectiveGlyphColor()
+        try {
+            when (style) {
+                ShapeStyle.HAND -> lyricsSubtitleRenderer.drawHand(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    timeNanos = timeNanos,
+                    lyrics = lyrics,
+                    positionMs = lyricsPositionMs,
+                    colorArgb = color,
+                    shift = lyricsShift
+                )
+                ShapeStyle.NOTHING_GLYPHS -> {
+                    val strokeWidth = max(
+                        1f,
+                        min(width, height).toFloat() * when (settings.nothingGlyphWeight) {
+                            NothingGlyphWeight.THIN -> 0.0105f
+                            NothingGlyphWeight.THICK -> 0.01575f
+                            NothingGlyphWeight.EXTRA_THICK -> 0.021f
+                        }
+                    )
+                    lyricsSubtitleRenderer.drawNothing(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        timeNanos = timeNanos,
+                        lyrics = lyrics,
+                        positionMs = lyricsPositionMs,
+                        colorArgb = color,
+                        strokeWidth = strokeWidth
+                    )
+                    val track = MusicMetadataStore.snapshot()
+                    lyricsSubtitleRenderer.drawNothingTitle(
+                        canvas = canvas,
+                        width = width,
+                        height = height,
+                        title = track.title,
+                        artist = track.artist,
+                        colorArgb = color
+                    )
+                }
+                else -> Unit
+            }
+        } catch (_: Throwable) {
+            // A subtitle overlay must never abort the wallpaper frame.
+        }
+    }
+
+    /**
+     * Track/artist label for the HAND style. It is drawn after the ASCII
+     * filter (and after fog), so pixel-fill can never paint behind it. The
+     * Goon Corner label is drawn afterwards for the same reason.
+     */
+    private fun drawHandMusicLabel(canvas: Canvas, width: Int, height: Int) {
+        if (activeStyle() != ShapeStyle.HAND) return
+        if (!settings.musicMetadataEnabled || !musicSignal.isPlaying) return
+        val track = MusicMetadataStore.snapshot()
+        if (!track.hasText) return
+        val label = track.label
+        // Keep the label bounded even if a player publishes an unusually long
+        // title; a giant string would otherwise slow down every frame.
+        val text = if (label.length > 140) label.take(139) + "\u2026" else label
+        try {
+            val minDim = min(width, height).toFloat()
+            var textSize = (minDim * 0.032f).coerceIn(10f, 32f)
+            handLabelPaint.textSize = textSize
+            val maxWidth = width * 0.88f
+            val measured = handLabelPaint.measureText(text)
+            if (measured > maxWidth && measured > 0f) {
+                textSize = (textSize * maxWidth / measured).coerceAtLeast(8f)
+                handLabelPaint.textSize = textSize
+            }
+            handLabelPaint.color = effectiveGlyphColor()
+            handLabelPaint.getFontMetrics(handLabelMetrics)
+            val textHeight = (
+                handLabelMetrics.descent - handLabelMetrics.ascent
+                ).coerceAtLeast(1f)
+            val horizontalPadding = textHeight * 0.42f
+            val verticalPadding = textHeight * 0.16f
+            val textWidth = handLabelPaint.measureText(text)
+            val boxWidth = (textWidth + horizontalPadding * 2f).coerceAtMost(maxWidth)
+            val boxHeight = textHeight + verticalPadding * 2f
+            val margin = minDim * 0.045f
+            val boxLeft = ((width - boxWidth) * 0.5f).coerceAtLeast(0f)
+            val boxTop = (height - margin - boxHeight).coerceAtLeast(0f)
+            handLabelBackground.color = settings.backgroundColorArgb
+            handLabelBackground.alpha = 196
+            canvas.drawRect(
+                boxLeft,
+                boxTop,
+                boxLeft + boxWidth,
+                boxTop + boxHeight,
+                handLabelBackground
+            )
+            canvas.drawText(
+                text,
+                boxLeft + boxWidth * 0.5f,
+                boxTop + verticalPadding - handLabelMetrics.ascent,
+                handLabelPaint
+            )
+        } catch (_: Throwable) {
+            // A cosmetic track label must never abort a frame.
+        }
+    }
+
+    private fun drawFog(canvas: Canvas, width: Int, height: Int) {
+        if (!settings.fogEnabled) return
+        val visibility = settings.fogVisibility.coerceIn(
+            WallpaperSettings.MIN_FOG_VISIBILITY,
+            WallpaperSettings.MAX_FOG_VISIBILITY
+        )
+        if (fogShader == null ||
+            fogShaderWidth != width ||
+            fogShaderHeight != height ||
+            fogShaderVisibility != visibility
+        ) {
+            val minDim = min(width, height).toFloat()
+            val radius = minDim * (0.28f + visibility / 100f * 1.18f)
+            val centerX = width * 0.5f
+            val centerY = height * 0.43f
+            fogShader = RadialGradient(
+                centerX,
+                centerY,
+                radius.coerceAtLeast(1f),
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(24, 0, 0, 0),
+                    Color.argb(118, 0, 0, 0),
+                    Color.argb(224, 0, 0, 0)
+                ),
+                floatArrayOf(0f, 0.30f, 0.67f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            fogShaderWidth = width
+            fogShaderHeight = height
+            fogShaderVisibility = visibility
+        }
+        fogPaint.shader = fogShader
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fogPaint)
+    }
+
+    private fun drawGoonOverlay(canvas: Canvas, width: Int, height: Int) {
+        if (!settings.goonEnabled) return
+        val bitmap = goonBitmap
+        if (bitmap == null || bitmap.isRecycled) return
+
+        val minDim = min(width, height).toFloat()
+        val size = (minDim * settings.goonSizePercent / 100f)
+            .coerceAtLeast(12f)
+        val margin = minDim * 0.035f
+        val position = settings.goonPosition.coerceIn(0, 3)
+        val left = if (position == 0 || position == 2) {
+            margin
+        } else {
+            width - margin - size
+        }
+        val top = if (position == 0 || position == 1) {
+            margin
+        } else {
+            height - margin - size
+        }
+        val right = (left + size).coerceAtMost(width.toFloat())
+        val bottom = (top + size).coerceAtMost(height.toFloat())
+        goonDestination.set(
+            left.roundToInt(),
+            top.roundToInt(),
+            right.roundToInt(),
+            bottom.roundToInt()
+        )
+        if (goonDestination.width() <= 0 || goonDestination.height() <= 0) return
+        canvas.drawBitmap(bitmap, null, goonDestination, goonPaint)
+
+        // Label: above the bottom images, below the top images.
+        val text = "goon corner"
+        goonLabelPaint.textSize = (minDim * 0.020f)
+            .coerceIn(9f, 34f)
+        goonLabelPaint.color = effectiveGlyphColor()
+        goonLabelPaint.getFontMetrics(goonLabelMetrics)
+        val textHeight = (
+            goonLabelMetrics.descent - goonLabelMetrics.ascent
+            ).coerceAtLeast(1f)
+        val horizontalPadding = textHeight * 0.42f
+        val verticalPadding = textHeight * 0.16f
+        val textWidth = goonLabelPaint.measureText(text)
+        val boxWidth = textWidth + horizontalPadding * 2f
+        val boxHeight = textHeight + verticalPadding * 2f
+        val centerX = (goonDestination.left + goonDestination.right) * 0.5f
+        val desiredTop = if (position == 0 || position == 1) {
+            // Top image: label sits underneath it.
+            goonDestination.bottom + margin * 0.22f
+        } else {
+            // Bottom image: label sits above it.
+            goonDestination.top - margin * 0.22f - boxHeight
+        }
+        val labelTop = desiredTop.coerceIn(
+            margin * 0.2f,
+            (height - margin * 0.2f - boxHeight).coerceAtLeast(margin * 0.2f)
+        )
+        val labelLeft = (centerX - boxWidth * 0.5f).coerceIn(
+            margin * 0.2f,
+            (width - margin * 0.2f - boxWidth).coerceAtLeast(margin * 0.2f)
+        )
+        goonLabelBackground.color = settings.backgroundColorArgb
+        goonLabelBackground.alpha = 196
+        canvas.drawRect(
+            labelLeft,
+            labelTop,
+            labelLeft + boxWidth,
+            labelTop + boxHeight,
+            goonLabelBackground
+        )
+        canvas.drawText(
+            text,
+            labelLeft + boxWidth * 0.5f,
+            labelTop + verticalPadding - goonLabelMetrics.ascent,
+            goonLabelPaint
+        )
+    }
+
+    /**
      * The WAVES style blends the glyph colour towards green while the battery
      * meter is visible. The rest of the styles keep the selected colour.
      */
     private fun effectiveGlyphColor(): Int {
-        val base = if (settings.style != ShapeStyle.WAVES) {
+        val base = if (activeStyle() != ShapeStyle.WAVES) {
             settings.glyphColorArgb
         } else {
             val mix = waveScene.chargeColorMix()
@@ -699,9 +1374,16 @@ class AsciiRenderer(private val context: Context? = null) {
         rot1Y = wrapDegrees(rot1Y - speed * dt * 0.76f)
         rot1Z = wrapDegrees(rot1Z + speed * dt * 0.22f)
 
-        when (settings.style) {
+        when (activeStyle()) {
             ShapeStyle.BIG_CUBE -> {
                 val boost = spinBoostMultiplier(timeNanos, ShapeStyle.BIG_CUBE)
+                bigCubeAngle = wrapDegrees(bigCubeAngle + speed * dt * boost)
+            }
+
+            ShapeStyle.TESSERACT -> {
+                // The 4D cube shares the exact same angle and speed as the
+                // normal Big Cube, so its inner/outer frames stay tied.
+                val boost = spinBoostMultiplier(timeNanos, ShapeStyle.TESSERACT)
                 bigCubeAngle = wrapDegrees(bigCubeAngle + speed * dt * boost)
             }
 
@@ -719,21 +1401,25 @@ class AsciiRenderer(private val context: Context? = null) {
                 )
             }
 
-            ShapeStyle.DUCK -> {
-                val boost = spinBoostMultiplier(timeNanos, ShapeStyle.DUCK)
-                duckSpin = wrapDegrees(
-                    duckSpin + speed * DUCK_SPEED_SCALE * dt * boost
-                )
-            }
-
-            ShapeStyle.DONUT -> {
-                val boost = spinBoostMultiplier(timeNanos, ShapeStyle.DONUT)
+            ShapeStyle.DONUT, ShapeStyle.AI -> {
+                // The AI wire tangle tumbles with the exact same two-axis
+                // angles and speed as the donut.
+                val boost = spinBoostMultiplier(timeNanos, activeStyle())
                 donutSpinX = wrapDegrees(
                     donutSpinX + speed * DONUT_X_SPEED_SCALE * dt * boost
                 )
                 donutSpinY = wrapDegrees(
                     donutSpinY + speed * DONUT_Y_SPEED_SCALE * dt * boost
                 )
+            }
+
+            ShapeStyle.TUNNEL -> {
+                tunnelSpin = wrapDegrees(tunnelSpin + speed * dt * 1.15f)
+                // ~0.18 tunnel lengths per second at the default 9 deg/s:
+                // rings grow toward the viewer at a steady walking pace and
+                // speed up with the user's rotation-speed slider.
+                tunnelTravel += speed * dt * 0.020f
+                if (tunnelTravel >= 1f) tunnelTravel -= tunnelTravel.toInt()
             }
 
             else -> Unit
@@ -764,11 +1450,16 @@ class AsciiRenderer(private val context: Context? = null) {
     }
 
     private fun ensureScene(viewWidth: Int, viewHeight: Int, columns: Int) {
-        // The final filter now performs one native filtered scale per frame,
-        // so two scene samples per cell are enough at 90/120 Hz. Keeping the
-        // old three-sample buffer at those presets wasted a third of the
-        // raster work and made 120 fps unreachable.
-        val samplesPerChar = if (settings.targetFps >= 90) 2 else SAMPLES_PER_CHAR
+        // The final filter now performs one native filtered scale per frame.
+        // Two scene samples per cell are enough at 90/120 Hz, and also keep
+        // 140–200-column layouts from paying for a 3x3 source grid that is
+        // immediately collapsed to one character per cell. Normal-density
+        // 60 Hz layouts keep the sharper three-sample source.
+        val samplesPerChar = if (settings.targetFps >= 90 || columns >= 140) {
+            2
+        } else {
+            SAMPLES_PER_CHAR
+        }
         val targetWidth = (columns * samplesPerChar)
             .coerceIn(120, MAX_SCENE_WIDTH)
         val aspect = viewHeight.toFloat() / viewWidth.toFloat()
@@ -807,14 +1498,14 @@ class AsciiRenderer(private val context: Context? = null) {
 
     private fun drawObjects(
         canvas: Canvas,
+        colorCanvas: Canvas?,
         width: Int,
         height: Int,
         timeNanos: Long,
-        columns: Int
+        columns: Int,
+        style: ShapeStyle
     ) {
-        when (settings.style) {
-            ShapeStyle.FUSILLI, ShapeStyle.CUBES -> drawCornerPair(canvas, width, height)
-
+        when (style) {
             ShapeStyle.BIG_CUBE -> {
                 // One fixed camera distance for the whole rotation: the cube must
                 // never grow/shrink or touch the viewport edges while tumbling.
@@ -859,19 +1550,6 @@ class AsciiRenderer(private val context: Context? = null) {
                 )
             }
 
-            ShapeStyle.DUCK -> {
-                duckScene.draw(
-                    canvas = canvas,
-                    width = width,
-                    height = height,
-                    columns = columns,
-                    spinDegrees = duckSpin,
-                    excitement = unlockAgeSeconds(timeNanos, ShapeStyle.DUCK)
-                        .let { if (it < 0f) 0f else (1f - it / 1.8f).coerceIn(0f, 1f) },
-                    lineWidthScale = settings.lineWidth
-                )
-            }
-
             ShapeStyle.DONUT -> {
                 donutScene.draw(
                     canvas = canvas,
@@ -912,7 +1590,7 @@ class AsciiRenderer(private val context: Context? = null) {
                 )
             }
 
-            ShapeStyle.ANDROID_LOGO, ShapeStyle.FASTFETCH, ShapeStyle.LOCK_HOME -> Unit
+            ShapeStyle.FASTFETCH, ShapeStyle.LOCK_HOME -> Unit
 
             ShapeStyle.WAVES -> {
                 val waveSpeed = (settings.speedDegPerSec / 9f)
@@ -930,6 +1608,122 @@ class AsciiRenderer(private val context: Context? = null) {
             }
 
             ShapeStyle.PHOTO -> drawPhoto(canvas, width, height)
+
+            ShapeStyle.BUBBLES -> {
+                bubbleScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    timeSeconds = elapsedSeconds,
+                    bubbleIntensity = settings.bubbleIntensity
+                )
+            }
+
+            ShapeStyle.NOTHING_GLYPHS -> {
+                nothingGlyphScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    timeSeconds = elapsedSeconds,
+                    charging = charging,
+                    batteryPercent = batteryPercent,
+                    musicPlaying = musicSignal.isPlaying,
+                    weight = settings.nothingGlyphWeight,
+                    idleMode = settings.nothingIdleMode,
+                    unlockAgeSeconds = unlockAgeSeconds(timeNanos, style)
+                )
+            }
+
+            ShapeStyle.NOTHING_PUCK -> {
+                val loudnessAvailable = settings.realSpectrumEnabled &&
+                    musicSignal.isPlaying &&
+                    audioSpectrum.readLoudnessInto(realLoudnessValues)
+                val musicLoudness = if (loudnessAvailable) {
+                    realLoudnessValues[0]
+                } else {
+                    0f
+                }
+                nothingPuckScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    timeSeconds = elapsedSeconds,
+                    charging = charging,
+                    batteryPercent = batteryPercent,
+                    musicPlaying = musicSignal.isPlaying,
+                    musicLoudness = musicLoudness,
+                    musicLoudnessAvailable = loudnessAvailable,
+                    weight = settings.nothingGlyphWeight,
+                    idleMode = settings.nothingIdleMode,
+                    unlockAgeSeconds = unlockAgeSeconds(timeNanos, style)
+                )
+            }
+
+            ShapeStyle.TESSERACT -> {
+                tesseractScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    angleDegrees = bigCubeAngle,
+                    lineWidthScale = settings.lineWidth
+                )
+            }
+
+            ShapeStyle.TUNNEL -> {
+                tunnelScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    timeSeconds = elapsedSeconds,
+                    spinDegrees = tunnelSpin,
+                    travelPhase = tunnelTravel,
+                    lineWidthScale = settings.lineWidth
+                )
+            }
+
+            ShapeStyle.AI -> {
+                val aiSpeed = (settings.speedDegPerSec / 9f)
+                    .coerceIn(0.30f, 4f)
+                aiScene.draw(
+                    canvas = canvas,
+                    colorCanvas = colorCanvas,
+                    width = width,
+                    height = height,
+                    columns = columns,
+                    spinXDegrees = donutSpinX,
+                    spinYDegrees = donutSpinY,
+                    timeSeconds = elapsedSeconds * aiSpeed,
+                    sparkCount = settings.aiSparkCount,
+                    pulseColorArgb = settings.aiPulseColorArgb,
+                    excitement = unlockAgeSeconds(timeNanos, ShapeStyle.AI)
+                        .let { if (it < 0f) 0f else (1f - it / 1.8f).coerceIn(0f, 1f) },
+                    lineWidthScale = settings.lineWidth
+                )
+            }
+
+            ShapeStyle.HAND -> {
+                val albumArt = if (settings.musicMetadataEnabled &&
+                    musicSignal.isPlaying
+                ) {
+                    MusicMetadataStore.snapshot().albumArt
+                } else {
+                    null
+                }
+                val center = albumArt ?: currentHandCenterBitmap()
+                handScene.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    unlockProgress = handPose,
+                    centerBitmap = center,
+                    lyricsShift = lyricsShift
+                )
+            }
+
+            // SCENE_PAIR is resolved by activeStyle() before this method is
+            // called. Keeping the branch explicit makes the exhaustive when
+            // future-proof.
+            ShapeStyle.SCENE_PAIR -> Unit
         }
     }
 
@@ -1005,7 +1799,12 @@ class AsciiRenderer(private val context: Context? = null) {
             backgroundColorArgb = settings.backgroundColorArgb,
             fit = settings.photoFit,
             symbolStyle = settings.symbolStyle,
-            samplesPerAxis = if (settings.targetFps >= 90) 2 else 3
+            samplesPerAxis = if (settings.targetFps >= 90) 2 else 3,
+            colorPixels = set.colorFrames?.getOrNull(frameIndex),
+            colorWidth = set.colorWidth,
+            colorHeight = set.colorHeight,
+            pixelFillEnabled = settings.pixelFillEnabled,
+            mediaColorEnabled = settings.mediaColorEnabled
         )
     }
 
@@ -1015,7 +1814,15 @@ class AsciiRenderer(private val context: Context? = null) {
             drawPhotoPlaceholder(canvas, width, height)
             return
         }
+        drawPhotoTo(canvas, width, height, bitmap)
+    }
 
+    private fun drawPhotoTo(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        bitmap: Bitmap
+    ) {
         val widthScale = width.toFloat() / bitmap.width.coerceAtLeast(1)
         val heightScale = height.toFloat() / bitmap.height.coerceAtLeast(1)
         val scale = when (settings.photoFit) {
@@ -1028,6 +1835,82 @@ class AsciiRenderer(private val context: Context? = null) {
         val top = (height - drawHeight) * 0.5f
         photoDestination.set(left, top, left + drawWidth, top + drawHeight)
         canvas.drawBitmap(bitmap, null, photoDestination, photoPaint)
+    }
+
+    private fun ensureColorScene(width: Int, height: Int): Bitmap {
+        val current = colorSceneBitmap
+        if (current != null && !current.isRecycled &&
+            colorSceneWidth == width && colorSceneHeight == height
+        ) {
+            return current
+        }
+        current?.recycle()
+        val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        colorSceneBitmap = created
+        colorSceneCanvas = Canvas(created)
+        colorSceneWidth = width
+        colorSceneHeight = height
+        return created
+    }
+
+    /**
+     * Returns the current centre image for HAND. Still imports use the
+     * full-colour photo copy; animated clips reuse a single RGB565 frame
+     * bitmap so no allocation happens per frame.
+     */
+    private fun currentHandCenterBitmap(): Bitmap? {
+        handStillBitmap?.let { bitmap ->
+            if (!bitmap.isRecycled) return bitmap
+        }
+        val set = handMediaFrameSet ?: return null
+        if (set.frames.isEmpty()) return null
+        val frameIndex = ((elapsedSeconds * set.fps).toInt() %
+            set.frames.size).coerceAtLeast(0)
+        val colorFrames = set.colorFrames
+        val hasColor = colorFrames != null && colorFrames.size == set.frames.size &&
+            set.colorWidth > 0 && set.colorHeight > 0
+        val targetWidth = if (hasColor) set.colorWidth else set.width
+        val targetHeight = if (hasColor) set.colorHeight else set.height
+        var bitmap = handFrameBitmap
+        if (bitmap == null || bitmap.isRecycled ||
+            bitmap.width != targetWidth || bitmap.height != targetHeight
+        ) {
+            bitmap?.recycle()
+            bitmap = Bitmap.createBitmap(
+                targetWidth,
+                targetHeight,
+                Bitmap.Config.ARGB_8888
+            )
+            handFrameBitmap = bitmap
+        }
+        val pixels = IntArray(targetWidth * targetHeight)
+        if (hasColor) {
+            val data = colorFrames!![frameIndex]
+            for (i in pixels.indices) {
+                val index = i * 2
+                if (index + 1 >= data.size) {
+                    pixels[i] = 0xFF000000.toInt()
+                    continue
+                }
+                val value = (data[index].toInt() and 0xFF) or
+                    ((data[index + 1].toInt() and 0xFF) shl 8)
+                val r5 = (value ushr 11) and 0x1F
+                val g6 = (value ushr 5) and 0x3F
+                val b5 = value and 0x1F
+                val r = (r5 * 255 + 15) / 31
+                val g = (g6 * 255 + 31) / 63
+                val b = (b5 * 255 + 15) / 31
+                pixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        } else {
+            val gray = set.frames[frameIndex]
+            for (i in pixels.indices) {
+                val value = if (i < gray.size) gray[i].toInt() and 0xFF else 0
+                pixels[i] = (0xFF shl 24) or (value shl 16) or (value shl 8) or value
+            }
+        }
+        bitmap.setPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+        return bitmap
     }
 
     /**
@@ -1066,39 +1949,6 @@ class AsciiRenderer(private val context: Context? = null) {
             placeholderFill
         )
         canvas.drawLine(left, horizon, right, horizon, placeholderStroke)
-    }
-
-    private fun drawCornerPair(canvas: Canvas, width: Int, height: Int) {
-        val mesh = if (settings.style == ShapeStyle.FUSILLI) fusilliMesh else cubeMesh
-        val radiusFraction = if (settings.style == ShapeStyle.FUSILLI) {
-            FUSILLI_RADIUS_FRACTION
-        } else {
-            CUBE_RADIUS_FRACTION
-        }
-        val radius = min(width, height) * radiusFraction
-
-        drawObject(
-            canvas = canvas,
-            mesh = mesh,
-            centerX = centerX[0] * width,
-            centerY = centerY[0] * height,
-            radius = radius,
-            rx = rot0X,
-            ry = rot0Y,
-            rz = rot0Z,
-            drawEdges = mesh.edgeIndices.isNotEmpty()
-        )
-        drawObject(
-            canvas = canvas,
-            mesh = mesh,
-            centerX = centerX[1] * width,
-            centerY = centerY[1] * height,
-            radius = radius,
-            rx = rot1X,
-            ry = rot1Y,
-            rz = rot1Z,
-            drawEdges = mesh.edgeIndices.isNotEmpty()
-        )
     }
 
     /**

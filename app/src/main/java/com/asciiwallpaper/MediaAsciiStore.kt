@@ -52,6 +52,9 @@ object MediaAsciiStore {
     private const val LOW_RAM_LONG_SIDE = 360
     private const val MAX_FRAME_COUNT_READ = 1200
     private const val MAX_SIDE_READ = 2048
+    private const val COLOR_MAGIC = 0x41534343 // "ASCC"
+    private const val COLOR_VERSION = 1
+    private const val COLOR_MAX_SIDE = 96
 
     private data class FramePlan(
         val count: Int,
@@ -63,6 +66,22 @@ object MediaAsciiStore {
         val width: Int,
         val height: Int,
         val fps: Float,
+        val frames: Array<ByteArray>,
+        /** Low-resolution RGB565 colour sidecar used by the media-colour toggle. */
+        val colorWidth: Int = 0,
+        val colorHeight: Int = 0,
+        val colorFrames: Array<ByteArray>? = null
+    )
+
+    private data class ColorThumb(
+        val width: Int,
+        val height: Int,
+        val data: ByteArray
+    )
+
+    private data class ColorSidecar(
+        val width: Int,
+        val height: Int,
         val frames: Array<ByteArray>
     )
 
@@ -124,6 +143,9 @@ object MediaAsciiStore {
     fun hasVisual(context: Context, slot: MediaSlot = MediaSlot.MAIN): Boolean =
         PhotoAsciiStore.hasPhoto(context, slot) || hasMedia(context, slot)
 
+    private fun colorFile(context: Context, slot: MediaSlot): File =
+        File(context.filesDir, colorFileName(slot))
+
     @Synchronized
     fun clear(context: Context, slot: MediaSlot = MediaSlot.MAIN) {
         val index = slot.ordinal
@@ -131,6 +153,8 @@ object MediaAsciiStore {
         cachedRevision[index] = Int.MIN_VALUE
         val target = file(context, slot)
         if (target.exists()) target.delete()
+        val colorTarget = colorFile(context, slot)
+        if (colorTarget.exists()) colorTarget.delete()
     }
 
     /**
@@ -242,8 +266,16 @@ object MediaAsciiStore {
                 for (frame in frames) {
                     input.readFully(frame)
                 }
-                FrameSet(width, height, fps.coerceIn(0.05f, 30f), frames)
-                    .also { cachedFrames[index] = it }
+                val color = readColorSidecar(context, slot, count)
+                FrameSet(
+                    width = width,
+                    height = height,
+                    fps = fps.coerceIn(0.05f, 30f),
+                    frames = frames,
+                    colorWidth = color?.width ?: 0,
+                    colorHeight = color?.height ?: 0,
+                    colorFrames = color?.frames
+                ).also { cachedFrames[index] = it }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Cannot load media cache", t)
@@ -265,11 +297,16 @@ object MediaAsciiStore {
     ): FrameSet? {
         if (animated) return load(context, revision, slot)
         val bitmap = PhotoAsciiStore.load(context, revision, slot) ?: return null
+        val color = PhotoAsciiStore.loadColor(context, revision, slot)
+            ?.let { bitmapToColorThumb(it) }
         return FrameSet(
             width = bitmap.width,
             height = bitmap.height,
             fps = 1f,
-            frames = arrayOf(bitmapToGray(bitmap))
+            frames = arrayOf(bitmapToGray(bitmap)),
+            colorWidth = color?.width ?: 0,
+            colorHeight = color?.height ?: 0,
+            colorFrames = color?.let { arrayOf(it.data) }
         )
     }
 
@@ -282,6 +319,11 @@ object MediaAsciiStore {
         if (frameSet.frames.isEmpty()) return null
         val target = file(context, slot)
         val temporary = File(context.filesDir, "${fileName(slot)}.tmp")
+        val colorTarget = colorFile(context, slot)
+        val colorTemporary = File(context.filesDir, "${colorFileName(slot)}.tmp")
+        val hasColors = frameSet.colorFrames != null &&
+            frameSet.colorFrames.size == frameSet.frames.size &&
+            frameSet.colorWidth > 0 && frameSet.colorHeight > 0
 
         return try {
             val count = frameSet.frames.size
@@ -307,6 +349,25 @@ object MediaAsciiStore {
                 }
                 output.flush()
             }
+            if (hasColors) {
+                try {
+                    val colorFrames = frameSet.colorFrames!!
+                    DataOutputStream(
+                        BufferedOutputStream(FileOutputStream(colorTemporary))
+                    ).use { output ->
+                        output.writeInt(COLOR_MAGIC)
+                        output.writeInt(COLOR_VERSION)
+                        output.writeInt(frameSet.colorWidth)
+                        output.writeInt(frameSet.colorHeight)
+                        output.writeInt(colorFrames.size)
+                        for (frame in colorFrames) output.write(frame)
+                        output.flush()
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Cannot write colour media sidecar", t)
+                    if (colorTemporary.exists()) colorTemporary.delete()
+                }
+            }
             if (target.exists() && !target.delete()) {
                 Log.w(TAG, "Cannot replace media cache")
                 return null
@@ -317,6 +378,11 @@ object MediaAsciiStore {
             }
 
             PhotoAsciiStore.clear(context, slot)
+
+            if (colorTarget.exists()) colorTarget.delete()
+            if (hasColors && colorTemporary.isFile && !colorTemporary.renameTo(colorTarget)) {
+                Log.w(TAG, "Cannot install colour media sidecar")
+            }
 
             val revision = (System.currentTimeMillis() and Int.MAX_VALUE.toLong())
                 .toInt()
@@ -331,6 +397,7 @@ object MediaAsciiStore {
             null
         } finally {
             if (temporary.exists()) temporary.delete()
+            if (colorTemporary.exists()) colorTemporary.delete()
         }
     }
 
@@ -338,6 +405,14 @@ object MediaAsciiStore {
         MediaSlot.MAIN -> FILE_NAME
         MediaSlot.LOCK -> "media_frames_lock.bin"
         MediaSlot.HOME -> "media_frames_home.bin"
+        MediaSlot.HAND -> "media_frames_hand.bin"
+    }
+
+    private fun colorFileName(slot: MediaSlot): String = when (slot) {
+        MediaSlot.MAIN -> "media_color.bin"
+        MediaSlot.LOCK -> "media_color_lock.bin"
+        MediaSlot.HOME -> "media_color_home.bin"
+        MediaSlot.HAND -> "media_color_hand.bin"
     }
 
     private fun extractGif(
@@ -373,6 +448,9 @@ object MediaAsciiStore {
             val scaleX = width.toFloat() / sourceWidth
             val scaleY = height.toFloat() / sourceHeight
             val frames = ArrayList<ByteArray>(plan.count)
+            val colorFrames = ArrayList<ByteArray>(plan.count)
+            var colorWidth = 0
+            var colorHeight = 0
             val lastTimeMs = (durationMs - 1L).coerceAtLeast(0L)
 
             for (index in 0 until plan.count) {
@@ -389,6 +467,12 @@ object MediaAsciiStore {
                 canvas.scale(scaleX, scaleY)
                 movie.draw(canvas, 0f, 0f)
                 canvas.restore()
+                val thumb = bitmapToColorThumb(bitmap)
+                if (thumb != null) {
+                    colorWidth = thumb.width
+                    colorHeight = thumb.height
+                    colorFrames.add(thumb.data)
+                }
                 frames.add(bitmapToGray(bitmap))
                 progress.report(
                     5 + ((index + 1) * 80 / plan.count),
@@ -400,7 +484,19 @@ object MediaAsciiStore {
             progress.report(87, plan.count, plan.count, force = true)
             normalizeFrames(frames)
             progress.report(89, plan.count, plan.count, force = true)
-            FrameSet(width, height, plan.fps, frames.toTypedArray())
+            FrameSet(
+                width = width,
+                height = height,
+                fps = plan.fps,
+                frames = frames.toTypedArray(),
+                colorWidth = colorWidth,
+                colorHeight = colorHeight,
+                colorFrames = if (colorFrames.size == frames.size) {
+                    colorFrames.toTypedArray()
+                } else {
+                    null
+                }
+            )
         } catch (t: Throwable) {
             Log.w(TAG, "GIF import failed", t)
             null
@@ -458,6 +554,9 @@ object MediaAsciiStore {
             val durationUs = (durationMs * 1000L).coerceAtLeast(1L)
             val lastTimeUs = (durationUs - 1L).coerceAtLeast(0L)
             val frames = ArrayList<ByteArray>(count)
+            val colorFrames = ArrayList<ByteArray>(count)
+            var colorWidth = 0
+            var colorHeight = 0
             val matrix = Matrix().apply {
                 if (rotation != 0) postRotate(rotation.toFloat())
             }
@@ -481,6 +580,9 @@ object MediaAsciiStore {
                     // whole clip if one timestamp is not seekable.
                     frames.getOrNull(frames.lastIndex)?.let {
                         frames.add(it.copyOf())
+                        colorFrames.getOrNull(colorFrames.lastIndex)?.let { color ->
+                            colorFrames.add(color.copyOf())
+                        }
                     }
                 } else {
                     val oriented = if (rotation != 0) {
@@ -494,6 +596,12 @@ object MediaAsciiStore {
                             .also { if (it !== oriented) oriented.recycle() }
                     } else {
                         oriented
+                    }
+                    val thumb = bitmapToColorThumb(scaled)
+                    if (thumb != null) {
+                        colorWidth = thumb.width
+                        colorHeight = thumb.height
+                        colorFrames.add(thumb.data)
                     }
                     frames.add(bitmapToGray(scaled))
                     scaled.recycle()
@@ -512,7 +620,19 @@ object MediaAsciiStore {
             progress.report(87, count, count, force = true)
             normalizeFrames(frames)
             progress.report(89, count, count, force = true)
-            FrameSet(width, height, plan.fps, frames.toTypedArray())
+            FrameSet(
+                width = width,
+                height = height,
+                fps = plan.fps,
+                frames = frames.toTypedArray(),
+                colorWidth = colorWidth,
+                colorHeight = colorHeight,
+                colorFrames = if (colorFrames.size == frames.size) {
+                    colorFrames.toTypedArray()
+                } else {
+                    null
+                }
+            )
         } catch (t: Throwable) {
             Log.w(TAG, "Video import failed", t)
             null
@@ -657,6 +777,77 @@ object MediaAsciiStore {
             (sourceWidth * scale).roundToInt().coerceAtLeast(2),
             (sourceHeight * scale).roundToInt().coerceAtLeast(2)
         )
+    }
+
+    private fun readColorSidecar(
+        context: Context,
+        slot: MediaSlot,
+        expectedFrames: Int
+    ): ColorSidecar? {
+        val target = colorFile(context, slot)
+        if (!target.isFile) return null
+        return try {
+            DataInputStream(BufferedInputStream(FileInputStream(target))).use { input ->
+                if (input.readInt() != COLOR_MAGIC || input.readInt() != COLOR_VERSION) {
+                    return null
+                }
+                val width = input.readInt()
+                val height = input.readInt()
+                val count = input.readInt()
+                if (width <= 0 || height <= 0 ||
+                    width > MAX_SIDE_READ || height > MAX_SIDE_READ ||
+                    count != expectedFrames
+                ) {
+                    return null
+                }
+                val frameSize = width * height * 2
+                val frames = Array(count) { ByteArray(frameSize) }
+                for (frame in frames) input.readFully(frame)
+                ColorSidecar(width, height, frames)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Cannot load colour media sidecar", t)
+            null
+        }
+    }
+
+    private fun bitmapToColorThumb(bitmap: Bitmap): ColorThumb? {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return null
+        val longSide = max(bitmap.width, bitmap.height)
+        val scaled = if (longSide > COLOR_MAX_SIDE) {
+            val scale = COLOR_MAX_SIDE.toFloat() / longSide
+            val width = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+            try {
+                Bitmap.createScaledBitmap(bitmap, width, height, true)
+            } catch (_: Throwable) {
+                return null
+            }
+        } else {
+            bitmap
+        }
+        return try {
+            val width = scaled.width
+            val height = scaled.height
+            val pixels = IntArray(width * height)
+            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+            val output = ByteArray(pixels.size * 2)
+            for (index in pixels.indices) {
+                val color = pixels[index]
+                val r = ((color ushr 16) and 0xFF) ushr 3
+                val g = ((color ushr 8) and 0xFF) ushr 2
+                val b = (color and 0xFF) ushr 3
+                val value = (r shl 11) or (g shl 5) or b
+                output[index * 2] = (value and 0xFF).toByte()
+                output[index * 2 + 1] = ((value ushr 8) and 0xFF).toByte()
+            }
+            ColorThumb(width, height, output)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Cannot build colour thumbnail", t)
+            null
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
     }
 
     private fun bitmapToGray(bitmap: Bitmap): ByteArray {

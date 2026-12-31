@@ -2,27 +2,23 @@
 <resources>
     <string name="app_name">ASCII Live Wallpaper</string>
     <string name="settings_title">ASCII-обои</string>
-    <string name="settings_subtitle">Четырнадцать сцен: ASCII-арт, точечная матрица Nothing, 3D-уточка и пончик, космос и снег, fastfetch, ASCII-логотип Android, три волны под музыку и две обои для блокировки и домашнего экрана. Свои цвета, прозрачность и палитра для «Обои и стиль», без сети.</string>
+    <string name="settings_subtitle">Восемнадцать сцен: ASCII-арт и точечная матрица Nothing, Nothing 2a/3a, пузыри, 3D-пончик, космос и снег, 4D куб, туннель, AI-клубок проводов, руки с фото и музыкой, fastfetch, волны под музыку, фото/видео и две сцены для блокировки и домашнего экрана. Туман, Goon Corner, пиксельная заливка, цвет медиа, свои цвета и палитра — без сети.</string>
 
-    <string name="preview_title">ПРЕДПРОСМОТР / В РЕАЛЬНОМ ВРЕМЕНИ</string>
+    <string name="preview_title">ЖИВОЙ ПРЕДПРОСМОТР</string>
     <string name="preview_live">LIVE</string>
-    <string name="preview_stats">%1$d COLS · %2$d FPS</string>
+    <string name="preview_stats">%1$d COL · %2$d FPS</string>
     <string name="preview_content_description">Живой предпросмотр символьного рендера</string>
+    <string name="preview_phone_description">Портретный макет телефона с живым предпросмотром обоев</string>
+    <string name="preview_fit_hint">Обои вписаны в макет телефона по ширине и высоте без искажений.</string>
 
-    <string name="section_shape">01 / ФОРМА</string>
+    <string name="section_shape">ФОРМА</string>
     <string name="style_title">Стиль фигур</string>
-    <string name="style_fusilli">Макароны</string>
-    <string name="style_fusilli_detail">Fusilli · две спиральные макаронины</string>
-    <string name="style_cubes">Кубы</string>
-    <string name="style_cubes_detail">Два куба · чистый 3D-каркас</string>
     <string name="style_big_cube">Большой куб</string>
     <string name="style_big_cube_detail">Один куб · фиксированная дистанция</string>
     <string name="style_dna">ДНК</string>
     <string name="style_dna_detail">Двойная спираль · бесконечная диагональ</string>
     <string name="style_black_hole">Чёрная дыра</string>
     <string name="style_black_hole_detail">Аккреционный диск · фотонное кольцо</string>
-    <string name="style_duck">Ебало утиное</string>
-    <string name="style_duck_detail">Уточка 3D · крутится по вертикали, голова, клюв и глаза в объёме</string>
     <string name="style_donut">Пончик</string>
     <string name="style_donut_detail">3D-пончик с посыпкой · вращается по вертикали и горизонтали</string>
     <string name="style_cosmos">Космос</string>
@@ -31,17 +27,75 @@
     <string name="style_snow_detail">Снежинки падают вниз · количество, размер и скорость</string>
     <string name="style_fastfetch">Fastfetch</string>
     <string name="style_fastfetch_detail">ASCII-логотип Android и характеристики устройства — читаемым текстом</string>
-    <string name="style_android_logo">Android</string>
-    <string name="style_android_logo_detail">Тот же ASCII-логотип Android, крупным планом</string>
     <string name="style_waves">Волны / музыка</string>
     <string name="style_waves_detail">Три волны, настраиваемые биение и ширина, уровень заряда и эквалайзер под музыку</string>
     <string name="style_lock_home">Две обои</string>
     <string name="style_lock_home_detail">Своё видео или фото на экран блокировки и домашний экран · пиксельный переход при разблокировке</string>
     <string name="style_photo">Моё фото / видео</string>
     <string name="style_photo_detail">Фото, GIF или видео · цвет → ч/б → знаки</string>
+    <string name="style_bubbles">Пузыри</string>
+    <string name="style_bubbles_detail">Пузыри поднимаются изогнутыми потоками, мерцают и лопаются у верхнего края</string>
+    <string name="style_nothing">Нафинг</string>
+    <string name="style_nothing_detail">Глифы Nothing · зарядка, выбор idle-анимации и реакция на музыку без микрофона</string>
+    <string name="style_nothing_puck">Нафинг 2a/3a</string>
+    <string name="style_nothing_puck_detail">Три дуги вокруг воображаемой шайбы камер · зарядка, волна при разблокировке и громкость трека в музыке</string>
+    <string name="style_tesseract">4D куб</string>
+    <string name="style_tesseract_detail">Тессеракт · внутренние грани связаны с внешними и вращаются вместе</string>
+    <string name="style_scene_pair">Две сцены</string>
+    <string name="style_scene_pair_detail">Своя процедурная сцена на блокировку и своя на домашний экран · порядок на выбор</string>
+    <string name="style_tunnel">Туннель</string>
+    <string name="style_tunnel_detail">Бесконечный туннель на весь вертикальный экран · кольца вращаются и надвигаются на зрителя</string>
+    <string name="style_ai">AI</string>
+    <string name="style_ai_detail">Клубок проводов в форме пончика · вращение как у пончика и цветные импульсы</string>
+    <string name="style_hand">Руки</string>
+    <string name="style_hand_detail">ASCII/Nothing на экране блокировки · hand1 и hand2, центральное фото, разблокировка и обложка трека</string>
 
-    <string name="section_photo">02 / МЕДИА</string>
-    <string name="section_lock_home">02 / ЭКРАН БЛОКИРОВКИ И ДОМАШНИЙ</string>
+    <string name="section_ai">AI</string>
+    <string name="ai_settings_title">Настройки AI</string>
+    <string name="ai_settings_hint">Пончик целиком собран из множества запутанных проводов разной яркости. Цветные импульсы с плавным затуханием бегут прямо по проводам.</string>
+    <string name="ai_sparks_title">Количество импульсов</string>
+    <string name="ai_sparks_value">%1$d</string>
+    <string name="ai_sparks_low">%1$d</string>
+    <string name="ai_sparks_high">%1$d</string>
+    <string name="ai_pulse_color_title">Цвет импульса</string>
+    <string name="ai_sparks_hint">От 5 до 50 импульсов. Каждый бежит по своему проводу.</string>
+
+    <string name="section_hand">РУКИ</string>
+    <string name="hand_media_title">Центральное изображение</string>
+    <string name="hand_media_hint">Фото, GIF или видео в центре композиции. На экране блокировки оно наклонено вместе с руками; при разблокировке руки и изображение выпрямляются, а руки поднимаются на середину высоты. Во время музыки место фото занимает квадратная обложка трека, если она доступна.</string>
+    <string name="hand_media_pick">Выбрать изображение</string>
+    <string name="hand_media_replace">Заменить изображение</string>
+    <string name="hand_media_ready">Изображение загружено.</string>
+    <string name="hand_media_missing">Изображение ещё не выбрано.</string>
+    <string name="hand_media_error">Не удалось обработать этот файл.</string>
+    <string name="hand_media_processing_button">Обработка…</string>
+    <string name="hand_media_processing">Обрабатываю изображение…</string>
+    <string name="hand_music_title">Музыка и метаданные</string>
+    <string name="hand_music_hint">Во время музыки в центре показывается квадратная обложка трека, а внизу — подпись «трек-исполнитель». Для этого нужно разрешить приложению доступ к уведомлениям: читаются только метаданные медиаплеера и обложка, ничего не отправляется в сеть.</string>
+    <string name="hand_music_toggle_description">Включить или выключить обложку и подпись трека</string>
+    <string name="hand_music_access_title">Доступ к уведомлениям</string>
+    <string name="hand_music_access_granted">Доступ выдан — метаданные трека доступны.</string>
+    <string name="hand_music_access_missing">Доступ не выдан — обложка и подпись не появятся.</string>
+    <string name="hand_music_open_access">Открыть доступ к уведомлениям</string>
+    <string name="hand_music_access_hint">Включите «ASCII Live Wallpaper» в списке служб доступа к уведомлениям.</string>
+    <string name="hand_music_service_label">ASCII Live Wallpaper — метаданные музыки</string>
+    <string name="lyrics_title">Субтитры и текст песни</string>
+    <string name="lyrics_hint">При включённых субтитрах приложение ищет в интернете синхронизированный текст текущего трека, пока он играет. В HAND руки плавно поднимаются вверх, а ниже идут 6 строк; на экране блокировки и на рабочем столе субтитры HAND включаются отдельными переключателями. Если выключить субтитры на рабочем столе, после разблокировки руки и обложка плавно возвращаются на своё место в центре. В NOTHING текст помещается внутрь большого глифа (в том числе на экране блокировки), а справа сверху появляются название трека и исполнитель. На паузе субтитры скрываются. Если трек инструментальный или синхронизированный текст не найден, оформление не меняется.</string>
+    <string name="lyrics_toggle_title">Синхронизированные субтитры</string>
+    <string name="lyrics_toggle_detail">Искать текст песни в сети и подсвечивать его по символам</string>
+    <string name="lyrics_toggle_description">Включить или выключить субтитры с текстом песни</string>
+    <string name="lyrics_access_granted">Доступ к уведомлениям выдан — позиция трека доступна.</string>
+    <string name="lyrics_access_missing">Доступ к уведомлениям не выдан — субтитры не появятся.</string>
+    <string name="lyrics_access_hint">Включите «ASCII Live Wallpaper» в списке служб доступа к уведомлениям, чтобы приложение знало, какой трек и на какой секунде играет.</string>
+    <string name="lyrics_lockscreen_title">Субтитры на экране блокировки</string>
+    <string name="lyrics_lockscreen_detail">Показывать текст на экране блокировки в стиле «Руки»</string>
+    <string name="lyrics_lockscreen_description">Включить или выключить субтитры на экране блокировки</string>
+    <string name="lyrics_homescreen_title">Субтитры на рабочем столе</string>
+    <string name="lyrics_homescreen_detail">Показывать текст после разблокировки; если выключить, руки и обложка плавно вернутся на место в центре</string>
+    <string name="lyrics_homescreen_description">Включить или выключить субтитры на рабочем столе</string>
+
+    <string name="section_photo">МЕДИА</string>
+    <string name="section_lock_home">ЭКРАН БЛОКИРОВКИ И ДОМАШНИЙ</string>
     <string name="lock_home_title">Слева — блокировка, справа — домашний экран</string>
     <string name="lock_home_hint">Выберите своё фото, GIF или видео для каждой стороны. При разблокировке картинка сначала сжимается до крупных пикселей, а затем раскрывается уже домашней.</string>
     <string name="lock_home_lock">ЭКРАН БЛОКИРОВКИ</string>
@@ -85,15 +139,15 @@
     <string name="photo_fit_change">Изменить</string>
     <string name="photo_fit_close">Закрыть</string>
 
-    <string name="section_resolution">02 / РАЗРЕШЕНИЕ</string>
-    <string name="section_resolution_photo">03 / РАЗРЕШЕНИЕ</string>
+    <string name="section_resolution">РАЗРЕШЕНИЕ</string>
+    <string name="section_resolution_photo">РАЗРЕШЕНИЕ</string>
     <string name="resolution_title">Плотность знаков</string>
     <string name="resolution_value">%1$d знаков по ширине</string>
     <string name="resolution_hint">Больше знаков — больше деталей и больше нагрузки на устройство.</string>
     <string name="photo_resolution_title">Плотность знаков</string>
     <string name="photo_resolution_hint">Сколько знаков помещается по ширине. Больше знаков — больше деталей и нагрузки.</string>
 
-    <string name="section_motion">03 / ДВИЖЕНИЕ</string>
+    <string name="section_motion">ДВИЖЕНИЕ</string>
     <string name="speed_title">Скорость вращения</string>
     <string name="speed_value">%1$d°/с</string>
     <string name="speed_slow">медленно</string>
@@ -147,10 +201,16 @@
     <string name="real_spectrum_fallback">На части прошивок системный аудиомикшер закрыт; тогда автоматически работает резервная анимация.</string>
     <string name="real_spectrum_toggle_description">Включить или выключить реальный частотный спектр</string>
     <string name="real_spectrum_echo_hint">При музыке все три волны остаются на экране: первая показывает спектр сейчас, вторая отстаёт на 0,2 с, третья — на 0,5 с.</string>
+    <string name="music_loudness_title">Громкость музыки</string>
+    <string name="music_loudness_detail">Реальные RMS и бас текущего трека. Android запрашивает RECORD_AUDIO, но микрофон не записывается и звук не сохраняется.</string>
+    <string name="music_loudness_denied">Разрешение не выдано — правая дуга использует резервный ритм.</string>
+    <string name="music_loudness_fallback">Включите, чтобы правая дуга реагировала на громкость и бас самой музыки, а не на системную громкость телефона.</string>
+    <string name="music_loudness_toggle_description">Включить или выключить реакцию правой дуги на громкость музыки</string>
+    <string name="music_loudness_hint">Громкие басы и припевы заполняют правую дугу и заставляют её колебаться; в тишине и на тихом дропе она остаётся почти пустой. Системная громкость телефона не влияет. На части прошивок аудиомикшер закрыт — тогда работает резервный ритм.</string>
 
     <string name="fps_title">Частота кадров</string>
     <string name="fps_value">%1$d FPS</string>
-    <string name="fps_hint">30, 45, 60, 90 или 120 FPS. Высокие значения заметны только на экране с такой частотой обновления; предпросмотр и обои теперь не ограничены скрытым лимитом 30 FPS.</string>
+    <string name="fps_hint">30, 45, 60, 90 или 120 FPS. Высокие значения заметны только на экране с такой частотой обновления; предпросмотр в настройках ограничен 60 FPS, чтобы не тормозил интерфейс.</string>
 
     <string name="auto_performance_title">Авто-производительность</string>
     <string name="auto_performance_detail">На слабых устройствах, включая Snapdragon 425 и Android 4.4, автоматически ограничивает плотность и FPS, чтобы рабочий стол не лагал. На быстрых телефонах ничего не меняется.</string>
@@ -175,15 +235,15 @@
     <string name="static_wallpaper_picker_opened">Выберите «Домой» и «Экран блокировки» в открывшемся системном окне.</string>
     <string name="static_wallpaper_cancel">Отмена</string>
 
-    <string name="section_lines">04 / ЛИНИИ</string>
+    <string name="section_lines">ЛИНИИ</string>
     <string name="line_width_title">Толщина линий</string>
     <string name="line_width_value">%1$s×</string>
     <string name="line_width_thin">тонко</string>
     <string name="line_width_thick">толсто</string>
-    <string name="line_width_hint">Масштаб штрихов 3D-сцен, включая уточку и пончик. Сплошные макароны не меняются.</string>
+    <string name="line_width_hint">Масштаб штрихов процедурных сцен, включая пончик, туннель и AI.</string>
 
-    <string name="section_symbols_color">05 / СИМВОЛЫ И ЦВЕТ</string>
-    <string name="section_symbols_color_photo">04 / СИМВОЛЫ И ЦВЕТ</string>
+    <string name="section_symbols_color">СИМВОЛЫ И ЦВЕТ</string>
+    <string name="section_symbols_color_photo">СИМВОЛЫ И ЦВЕТ</string>
     <string name="symbol_style_title">Стиль знаков</string>
     <string name="symbol_style_hint">ASCII рисует символами, Nothing — точками разного размера. Цвета применяются ко всем сценам и фото.</string>
     <string name="symbol_ascii">ASCII</string>
@@ -211,8 +271,17 @@
     <string name="color_cancel">Отмена</string>
     <string name="color_apply">Готово</string>
 
+    <string name="section_fill">ЗАЛИВКА</string>
+    <string name="pixel_fill_title">Пиксельная заливка</string>
+    <string name="pixel_fill_hint">Заливает ячейку за каждым знаком или точкой по его яркости: от почти чёрного до 75% белого. Ячейки без знаков остаются пустыми; подписи не заливаются.</string>
+    <string name="pixel_fill_toggle_description">Включить или выключить пиксельную заливку</string>
+    <string name="media_color_title">Цвет исходного медиа</string>
+    <string name="media_color_hint">Берёт цвета из исходного фото, GIF, видео или сцены «Руки» для знаков и заливки. Работает для «Моё фото / видео», «Две обои» и «Руки».</string>
+    <string name="media_color_toggle_description">Включить или выключить цвет исходного медиа</string>
+    <string name="media_color_unavailable">Доступно для стилей «Моё фото / видео», «Две обои» и «Руки».</string>
+
     <string name="unlock_title">Своя анимация на разблокировку</string>
-    <string name="unlock_detail">Макароны и кубы меняются местами, большой куб, ДНК, уточка и пончик на полсекунды раскручиваются, а чёрная дыра выпускает гравитационный импульс.</string>
+    <string name="unlock_detail">Большой куб, ДНК и пончик на полсекунды раскручиваются, а чёрная дыра выпускает гравитационный импульс.</string>
     <string name="unlock_toggle_description">Включить или выключить анимацию на разблокировку</string>
 
     <string name="install_wallpaper">Установить обои</string>
@@ -220,6 +289,114 @@
     <string name="settings_live_note">Настройки применяются без перезапуска обоев.</string>
     <string name="wallpaper_picker_missing">Не удалось открыть выбор живых обоев на этом устройстве.</string>
 
-    <string name="wallpaper_description">Четырнадцать сцен: 3D-фигуры, уточка и пончик, космос и снег, fastfetch, ASCII-логотип Android, три волны под музыку с реальным спектром по желанию, фото/GIF/видео и отдельные обои для блокировки и домашнего экрана. ASCII-символы или точки Nothing, настраиваемые цвет, прозрачность и палитра для Material You.</string>
+    <string name="wallpaper_description">Восемнадцать сцен: 3D-фигуры, нафинг и нафинг 2a/3a, пузыри, 4D куб, туннель, AI-клубок проводов, руки с фото и музыкой, пончик, космос и снег, fastfetch, волны под музыку, фото/GIF/видео и отдельные процедурные сцены для блокировки и домашнего экрана. Туман с настройкой дальности видения, полноцветный Goon Corner, пиксельная заливка, цвет исходного медиа, ASCII-символы или точки Nothing, настраиваемые цвет, прозрачность и палитра для Material You.</string>
     <string name="wallpaper_author">ASCII Live Wallpaper</string>
+
+    <string name="bubble_settings_title">Настройки пузырей</string>
+    <string name="bubble_settings_hint">Пузыри поднимаются изогнутыми потоками, покачиваются, мерцают и лопаются у верхнего края.</string>
+    <string name="bubble_intensity_title">Интенсивность пузырей</string>
+    <string name="bubble_intensity_value">%1$d%%</string>
+    <string name="bubble_intensity_low">%1$d%%</string>
+    <string name="bubble_intensity_high">%1$d%%</string>
+    <string name="bubble_intensity_hint">Количество одновременно видимых пузырей. Размер остаётся в диапазоне 35%.</string>
+
+    <string name="nothing_settings_title">Настройки нафинга</string>
+    <string name="nothing_settings_hint">Верхний глиф привязан к верхнему левому углу, основной растянут почти на всю ширину, два нижних — у нижнего края.</string>
+    <string name="nothing_weight_title">Толщина глифов</string>
+    <string name="nothing_weight_thin">Тонкие</string>
+    <string name="nothing_weight_thick">Толстые</string>
+    <string name="nothing_weight_extra_thick">Очень толстые</string>
+    <string name="nothing_weight_hint">Одна толщина штриха для всех четырёх глифов. «Толстые» в 1,5 раза толще тонких, «Очень толстые» — в 2 раза.</string>
+    <string name="nothing_idle_title">Idle-анимация</string>
+    <string name="nothing_idle_cycle">Цикл</string>
+    <string name="nothing_idle_wave">Волна</string>
+    <string name="nothing_idle_breath">Дыхание</string>
+    <string name="nothing_idle_rest">Покой</string>
+    <string name="nothing_idle_cycle_short">ЦИКЛ</string>
+    <string name="nothing_idle_wave_short">ВОЛНА</string>
+    <string name="nothing_idle_breath_short">ДЫХ</string>
+    <string name="nothing_idle_rest_short">ПОКОЙ</string>
+    <string name="nothing_idle_hint">Неактивные глифы полностью невидимы. В цикле горит один глиф, в волне — все по очереди, в дыхании — только основной, в покое экран пуст до зарядки, музыки или разблокировки.</string>
+    <string name="nothing_music_hint">При зарядке нижние глифы показывают заряд, а большой глиф и камера дышат раз в 2 секунды. При музыке глифы вспыхивают по быстрому случайному сценарию.</string>
+
+    <string name="nothing_puck_settings_title">Настройки нафинга 2a/3a</string>
+    <string name="nothing_puck_settings_hint">Шайба камер Nothing Phone (3a) Pro мысленно перенесена на дисплей: по центру сверху. Вокруг неё три дуги: справа, слева сверху и слева снизу.</string>
+    <string name="nothing_puck_weight_hint">Одна толщина штриха для всех трёх дуг. «Толстые» в 1,5 раза толще тонких, «Очень толстые» — в 2 раза.</string>
+    <string name="nothing_puck_idle_hint">Неактивные глифы полностью невидимы. В цикле горит одна дуга, в волне — все по очереди, в дыхании — только правая, в покое экран пуст до зарядки, музыки или разблокировки.</string>
+    <string name="nothing_puck_music_hint">При зарядке все дуги делают вдох, затем правая заполняется снизу вверх от 0 до 100% и опускается до текущего процента. При музыке левые дуги мигают в случайном ритме, а правая заполняется по реальной громкости и басу трека и колеблется (для этого включите «Громкость музыки» ниже и разрешите RECORD_AUDIO). При разблокировке огонь идёт волной по трём дугам.</string>
+
+    <string name="scene_pair_settings_title">Порядок сцен</string>
+    <string name="scene_pair_settings_hint">Выберите, какая процедурная сцена показывается на экране блокировки, а какая — после разблокировки.</string>
+    <string name="scene_pair_lock_title">ЭКРАН БЛОКИРОВКИ</string>
+    <string name="scene_pair_home_title">ДОМАШНИЙ ЭКРАН</string>
+    <string name="scene_pair_change">Выбрать</string>
+    <string name="scene_pair_sheet_label">ДВЕ СЦЕНЫ</string>
+    <string name="scene_pair_sheet_title">Выберите сцену</string>
+    <string name="scene_pair_sheet_hint">Сцена будет показана на выбранной стороне. Настройки цвета, тумана и Goon Corner применяются поверх обеих.</string>
+    <string name="scene_pair_cancel">Закрыть</string>
+
+    <string name="section_fog">ТУМАН</string>
+    <string name="fog_title">Туман поверх сцены</string>
+    <string name="fog_hint">Затемняет края и оставляет центр видимым. Работает со всеми сценами, фото и двумя обоями, но не перекрывает Goon Corner и подписи.</string>
+    <string name="fog_visibility_title">Дальность видения</string>
+    <string name="fog_visibility_value">%1$d%%</string>
+    <string name="fog_visibility_near">ближе</string>
+    <string name="fog_visibility_far">дальше</string>
+    <string name="fog_visibility_hint">Чем больше значение, тем дальше видно сквозь туман. Goon Corner всегда остаётся поверх дымки.</string>
+
+    <string name="section_goon">GOON CORNER</string>
+    <string name="goon_title">Goon Corner</string>
+    <string name="goon_hint">Полноцветное изображение поверх ASCII-сцены. Не проходит через фильтр и не требует разрешений на хранилище.</string>
+    <string name="goon_importing">Загрузка…</string>
+    <string name="goon_replace">Заменить картинку</string>
+    <string name="goon_pick">Выбрать картинку через SAF</string>
+    <string name="goon_import_failed">Не удалось прочитать картинку.</string>
+    <string name="goon_ready">Картинка загружена.</string>
+    <string name="goon_not_ready">Картинка ещё не выбрана.</string>
+    <string name="goon_position_title">Угол</string>
+    <string name="goon_position_top_left">верхний левый</string>
+    <string name="goon_position_top_right">верхний правый</string>
+    <string name="goon_position_bottom_left">нижний левый</string>
+    <string name="goon_position_bottom_right">нижний правый</string>
+    <string name="goon_corner_tl">ЛВ</string>
+    <string name="goon_corner_tr">ПВ</string>
+    <string name="goon_corner_bl">ЛН</string>
+    <string name="goon_corner_br">ПН</string>
+    <string name="goon_size_title">Размер картинки</string>
+    <string name="goon_size_value">%1$d%%</string>
+    <string name="goon_size_small">меньше</string>
+    <string name="goon_size_large">больше</string>
+    <string name="goon_label_hint">Подпись «goon corner» ставится над нижними картинками и под верхними.</string>
+    <string name="goon_ascii_hint">Исходник растягивается в квадрат без обрезки и хранится только в приватной папке приложения.</string>
+    <string name="goon_imported">Картинка растянута до квадрата.</string>
+    <string name="goon_panel_unlocked">Goon Corner открыт.</string>
+
+    <string name="section_language">ЯЗЫК</string>
+    <string name="language_title">Язык интерфейса</string>
+    <string name="language_hint">Приложение перезапустится, чтобы применить язык.</string>
+    <string name="language_russian">РУССКИЙ</string>
+    <string name="language_english">ENGLISH</string>
+    <string name="app_version_label">ASCII LIVE WALLPAPER  /  v1.11.6</string>
+
+    <string name="legacy_note">Android 4.4: доступны основные настройки. Фото, GIF, видео и раздельные обои блокировки появятся на Android 5.0+.</string>
+    <string name="legacy_scene_settings_hint">Настройки для стилей «Космос» и «Снег»:</string>
+    <string name="legacy_section_scenes_fog">НОВЫЕ СЦЕНЫ И ТУМАН</string>
+    <string name="legacy_section_goon">GOON CORNER</string>
+    <string name="legacy_section_performance">ПРОИЗВОДИТЕЛЬНОСТЬ</string>
+    <string name="legacy_section_symbols">СИМВОЛЫ И ЦВЕТ</string>
+    <string name="legacy_section_wallpaper">ОБОИ</string>
+
+    <string name="color_white">Белый</string>
+    <string name="color_green">Зелёный</string>
+    <string name="color_amber">Янтарный</string>
+    <string name="color_cyan">Голубой</string>
+    <string name="color_pink">Розовый</string>
+    <string name="color_violet">Фиолетовый</string>
+    <string name="color_black">Чёрный</string>
+    <string name="color_dark_gray">Тёмно-серый</string>
+    <string name="color_dark_blue">Тёмно-синий</string>
+    <string name="color_dark_green">Тёмно-зелёный</string>
+    <string name="color_dark_violet">Тёмно-фиолетовый</string>
+    <string name="color_dark_brown">Тёмно-коричневый</string>
+    <string name="color_custom_value">Свой %1$s</string>
 </resources>

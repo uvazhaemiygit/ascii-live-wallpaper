@@ -40,6 +40,39 @@ class LegacySettingsScreen(private val activity: Activity) {
         save()
     }
 
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode != REQUEST_GOON_IMAGE || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        Toast.makeText(
+            activity,
+            R.string.goon_importing,
+            Toast.LENGTH_SHORT
+        ).show()
+        Thread {
+            val ok = GoonStore.import(activity.applicationContext, uri)
+            activity.runOnUiThread {
+                if (ok) {
+                    current = current.copy(
+                        goonEnabled = true,
+                        goonRevision = current.goonRevision + 1
+                    ).sanitized()
+                    save()
+                    Toast.makeText(
+                        activity,
+                        R.string.goon_imported,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        activity,
+                        R.string.goon_import_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
     fun create(): View {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -51,20 +84,35 @@ class LegacySettingsScreen(private val activity: Activity) {
         root.addView(title(activity.getString(R.string.settings_title)))
         root.addView(
             body(
-                activity.getString(R.string.settings_subtitle),
-                top = 6
-            )
-        )
-        root.addView(
-            body(
-                "Android 4.4: доступны основные настройки. Фото, GIF, видео и раздельные обои блокировки появятся на Android 5.0+.",
+                activity.getString(R.string.legacy_note),
                 top = 12,
                 color = Color.rgb(255, 178, 63)
             )
         )
 
-        root.addView(section("01 / ФОРМА"))
+        root.addView(section(activity.getString(R.string.section_shape)))
         val styles = ShapeStyle.entries
+        var lyricsBlock: View? = null
+        var lockLyricsBlock: View? = null
+        var homeLyricsBlock: View? = null
+        fun lyricsEligible(style: ShapeStyle): Boolean =
+            style == ShapeStyle.HAND || style == ShapeStyle.NOTHING_GLYPHS
+        fun updateLyricsVisibility() {
+            lyricsBlock?.visibility = if (lyricsEligible(current.style)) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+            val handLyricsToggle = if (
+                current.style == ShapeStyle.HAND && current.lyricsEnabled
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+            lockLyricsBlock?.visibility = handLyricsToggle
+            homeLyricsBlock?.visibility = handLyricsToggle
+        }
         styleSpinner(
             title = activity.getString(R.string.style_title),
             items = styles.map(::styleLabel),
@@ -72,9 +120,40 @@ class LegacySettingsScreen(private val activity: Activity) {
         ) { index ->
             current = current.copy(style = styles[index]).sanitized()
             save()
+            updateLyricsVisibility()
         }
+        val lyricsToggle = checkbox(
+            title = activity.getString(R.string.lyrics_toggle_title),
+            detail = activity.getString(R.string.lyrics_toggle_detail) + " " +
+                activity.getString(R.string.lyrics_access_hint),
+            checked = current.lyricsEnabled
+        ) { enabled ->
+            current = current.copy(lyricsEnabled = enabled).sanitized()
+            save()
+            updateLyricsVisibility()
+        }
+        lyricsBlock = lyricsToggle
+        val lockLyricsToggle = checkbox(
+            title = activity.getString(R.string.lyrics_lockscreen_title),
+            detail = activity.getString(R.string.lyrics_lockscreen_detail),
+            checked = current.lyricsOnLockScreen
+        ) { enabled ->
+            current = current.copy(lyricsOnLockScreen = enabled).sanitized()
+            save()
+        }
+        lockLyricsBlock = lockLyricsToggle
+        val homeLyricsToggle = checkbox(
+            title = activity.getString(R.string.lyrics_homescreen_title),
+            detail = activity.getString(R.string.lyrics_homescreen_detail),
+            checked = current.lyricsOnHomeScreen
+        ) { enabled ->
+            current = current.copy(lyricsOnHomeScreen = enabled).sanitized()
+            save()
+        }
+        homeLyricsBlock = homeLyricsToggle
+        updateLyricsVisibility()
 
-        root.addView(section("02 / РАЗРЕШЕНИЕ"))
+        root.addView(section(activity.getString(R.string.section_resolution)))
         slider(
             title = activity.getString(R.string.resolution_title),
             min = WallpaperSettings.MIN_COLUMNS,
@@ -85,7 +164,7 @@ class LegacySettingsScreen(private val activity: Activity) {
             onCommit = { save() }
         )
 
-        root.addView(section("03 / ДВИЖЕНИЕ"))
+        root.addView(section(activity.getString(R.string.section_motion)))
         slider(
             title = activity.getString(R.string.speed_title),
             min = WallpaperSettings.MIN_SPEED.toInt(),
@@ -139,7 +218,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         )
         root.addView(
             body(
-                "Настройки для стилей «Космос» и «Снег»:",
+                activity.getString(R.string.legacy_scene_settings_hint),
                 top = 14
             )
         )
@@ -210,7 +289,175 @@ class LegacySettingsScreen(private val activity: Activity) {
             onCommit = { save() }
         )
 
-        root.addView(section("04 / ПРОИЗВОДИТЕЛЬНОСТЬ"))
+        slider(
+            title = activity.getString(R.string.ai_sparks_title),
+            min = WallpaperSettings.MIN_AI_SPARK_COUNT,
+            max = WallpaperSettings.MAX_AI_SPARK_COUNT,
+            value = current.aiSparkCount,
+            format = { activity.getString(R.string.ai_sparks_value, it) },
+            onChange = {
+                current = current.copy(aiSparkCount = it).sanitized()
+            },
+            onCommit = { save() }
+        )
+        colorSpinner(
+            title = activity.getString(R.string.ai_pulse_color_title),
+            value = current.aiPulseColorArgb,
+            presets = glyphColors()
+        ) { argb ->
+            current = current.copy(
+                aiPulseColorArgb = argb or 0xFF000000.toInt()
+            ).sanitized()
+            save()
+        }
+
+        root.addView(section(activity.getString(R.string.legacy_section_scenes_fog)))
+        slider(
+            title = activity.getString(R.string.bubble_intensity_title),
+            min = WallpaperSettings.MIN_BUBBLE_INTENSITY,
+            max = WallpaperSettings.MAX_BUBBLE_INTENSITY,
+            value = current.bubbleIntensity,
+            format = { activity.getString(R.string.bubble_intensity_value, it) },
+            onChange = {
+                current = current.copy(bubbleIntensity = it).sanitized()
+            },
+            onCommit = { save() }
+        )
+        val weights = NothingGlyphWeight.entries
+        spinner(
+            title = activity.getString(R.string.nothing_weight_title),
+            items = weights.map {
+                activity.getString(
+                    when (it) {
+                        NothingGlyphWeight.THIN -> R.string.nothing_weight_thin
+                        NothingGlyphWeight.THICK -> R.string.nothing_weight_thick
+                        NothingGlyphWeight.EXTRA_THICK ->
+                            R.string.nothing_weight_extra_thick
+                    }
+                )
+            },
+            selected = weights.indexOf(current.nothingGlyphWeight).coerceAtLeast(0)
+        ) { index ->
+            current = current.copy(nothingGlyphWeight = weights[index]).sanitized()
+            save()
+        }
+        val idleModes = NothingIdleMode.entries
+        spinner(
+            title = activity.getString(R.string.nothing_idle_title),
+            items = idleModes.map {
+                activity.getString(
+                    when (it) {
+                        NothingIdleMode.CYCLE -> R.string.nothing_idle_cycle
+                        NothingIdleMode.WAVE -> R.string.nothing_idle_wave
+                        NothingIdleMode.BREATH -> R.string.nothing_idle_breath
+                        NothingIdleMode.REST -> R.string.nothing_idle_rest
+                    }
+                )
+            },
+            selected = idleModes.indexOf(current.nothingIdleMode).coerceAtLeast(0)
+        ) { index ->
+            current = current.copy(nothingIdleMode = idleModes[index]).sanitized()
+            save()
+        }
+        val sceneOptions = ShapeStyle.scenePickerOptions
+        spinner(
+            title = activity.getString(R.string.scene_pair_lock_title),
+            items = sceneOptions.map(::styleLabel),
+            selected = sceneOptions.indexOf(current.lockScene).coerceAtLeast(0)
+        ) { index ->
+            current = current.copy(lockScene = sceneOptions[index]).sanitized()
+            save()
+        }
+        spinner(
+            title = activity.getString(R.string.scene_pair_home_title),
+            items = sceneOptions.map(::styleLabel),
+            selected = sceneOptions.indexOf(current.homeScene).coerceAtLeast(0)
+        ) { index ->
+            current = current.copy(homeScene = sceneOptions[index]).sanitized()
+            save()
+        }
+        checkbox(
+            title = activity.getString(R.string.fog_title),
+            detail = activity.getString(R.string.fog_hint),
+            checked = current.fogEnabled
+        ) { enabled ->
+            current = current.copy(fogEnabled = enabled).sanitized()
+            save()
+        }
+        slider(
+            title = activity.getString(R.string.fog_visibility_title),
+            min = WallpaperSettings.MIN_FOG_VISIBILITY,
+            max = WallpaperSettings.MAX_FOG_VISIBILITY,
+            value = current.fogVisibility,
+            format = { activity.getString(R.string.fog_visibility_value, it) },
+            onChange = {
+                current = current.copy(fogVisibility = it).sanitized()
+            },
+            onCommit = { save() }
+        )
+
+        checkbox(
+            title = activity.getString(R.string.pixel_fill_title),
+            detail = activity.getString(R.string.pixel_fill_hint),
+            checked = current.pixelFillEnabled
+        ) { enabled ->
+            current = current.copy(pixelFillEnabled = enabled).sanitized()
+            save()
+        }
+
+        root.addView(section(activity.getString(R.string.legacy_section_goon)))
+        checkbox(
+            title = activity.getString(R.string.goon_title),
+            detail = activity.getString(R.string.goon_hint),
+            checked = current.goonEnabled
+        ) { enabled ->
+            current = current.copy(goonEnabled = enabled).sanitized()
+            save()
+        }
+        button(activity.getString(R.string.goon_pick), secondary = true) {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_OPEN_DOCUMENT
+            ).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            try {
+                activity.startActivityForResult(intent, REQUEST_GOON_IMAGE)
+            } catch (_: Throwable) {
+                Toast.makeText(
+                    activity,
+                    R.string.goon_import_failed,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        val goonPositions = listOf(
+            R.string.goon_position_top_left,
+            R.string.goon_position_top_right,
+            R.string.goon_position_bottom_left,
+            R.string.goon_position_bottom_right
+        )
+        spinner(
+            title = activity.getString(R.string.goon_position_title),
+            items = goonPositions.map { activity.getString(it) },
+            selected = current.goonPosition.coerceIn(0, 3)
+        ) { index ->
+            current = current.copy(goonPosition = index).sanitized()
+            save()
+        }
+        slider(
+            title = activity.getString(R.string.goon_size_title),
+            min = WallpaperSettings.MIN_GOON_SIZE_PERCENT,
+            max = WallpaperSettings.MAX_GOON_SIZE_PERCENT,
+            value = current.goonSizePercent,
+            format = { activity.getString(R.string.goon_size_value, it) },
+            onChange = {
+                current = current.copy(goonSizePercent = it).sanitized()
+            },
+            onCommit = { save() }
+        )
+
+        root.addView(section(activity.getString(R.string.legacy_section_performance)))
         checkbox(
             title = activity.getString(R.string.auto_performance_title),
             detail = activity.getString(R.string.auto_performance_detail),
@@ -224,7 +471,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         root.addView(autoStatus)
         updateAutoStatus()
 
-        root.addView(section("05 / ЛИНИИ"))
+        root.addView(section(activity.getString(R.string.section_lines)))
         slider(
             title = activity.getString(R.string.line_width_title),
             min = (WallpaperSettings.MIN_LINE_WIDTH * 10).toInt(),
@@ -242,7 +489,7 @@ class LegacySettingsScreen(private val activity: Activity) {
             onCommit = { save() }
         )
 
-        root.addView(section("06 / СИМВОЛЫ И ЦВЕТ"))
+        root.addView(section(activity.getString(R.string.legacy_section_symbols)))
         val symbols = SymbolStyle.entries
         spinner(
             title = activity.getString(R.string.symbol_style_title),
@@ -256,7 +503,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         colorSpinner(
             title = activity.getString(R.string.glyph_color_title),
             value = current.glyphColorArgb,
-            presets = GLYPH_COLORS
+            presets = glyphColors()
         ) { argb ->
             current = current.copy(glyphColorArgb = argb).sanitized()
             save()
@@ -264,7 +511,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         colorSpinner(
             title = activity.getString(R.string.background_color_title),
             value = current.backgroundColorArgb,
-            presets = BACKGROUND_COLORS
+            presets = backgroundColors()
         ) { argb ->
             current = current.copy(backgroundColorArgb = argb).sanitized()
             save()
@@ -298,7 +545,7 @@ class LegacySettingsScreen(private val activity: Activity) {
             save()
         }
 
-        root.addView(section("07 / ОБОИ"))
+        root.addView(section(activity.getString(R.string.legacy_section_wallpaper)))
         button(activity.getString(R.string.install_wallpaper)) {
             WallpaperPicker.open(activity)
         }
@@ -341,6 +588,24 @@ class LegacySettingsScreen(private val activity: Activity) {
                 top = 18,
                 gravity = Gravity.CENTER,
                 color = Color.rgb(145, 167, 148)
+            )
+        )
+
+        root.addView(section(activity.getString(R.string.section_language)))
+        val languages = AppLanguage.entries
+        spinner(
+            title = activity.getString(R.string.language_title),
+            items = languages.map(::languageLabel),
+            selected = languages.indexOf(current.appLanguage).coerceAtLeast(0)
+        ) { index ->
+            current = current.copy(appLanguage = languages[index]).sanitized()
+            save()
+            activity.recreate()
+        }
+        root.addView(
+            body(
+                activity.getString(R.string.language_hint),
+                top = 4
             )
         )
 
@@ -616,7 +881,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         detail: String,
         checked: Boolean,
         onChange: (Boolean) -> Unit
-    ) {
+    ): View {
         val block = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(14), 0, 0)
@@ -632,6 +897,7 @@ class LegacySettingsScreen(private val activity: Activity) {
         block.addView(check)
         block.addView(body(detail, top = 0))
         activityRoot().addView(block)
+        return block
     }
 
     private fun colorSpinner(
@@ -645,7 +911,9 @@ class LegacySettingsScreen(private val activity: Activity) {
         val selected = if (currentIndex >= 0) {
             currentIndex
         } else {
-            options.add("Свой ${hex(value)}" to value)
+            options.add(
+                activity.getString(R.string.color_custom_value, hex(value)) to value
+            )
             options.lastIndex
         }
         spinner(
@@ -699,20 +967,24 @@ class LegacySettingsScreen(private val activity: Activity) {
 
     private fun styleLabel(style: ShapeStyle): String = activity.getString(
         when (style) {
-            ShapeStyle.FUSILLI -> R.string.style_fusilli
-            ShapeStyle.CUBES -> R.string.style_cubes
             ShapeStyle.BIG_CUBE -> R.string.style_big_cube
             ShapeStyle.DNA -> R.string.style_dna
             ShapeStyle.BLACK_HOLE -> R.string.style_black_hole
-            ShapeStyle.DUCK -> R.string.style_duck
             ShapeStyle.DONUT -> R.string.style_donut
             ShapeStyle.COSMOS -> R.string.style_cosmos
             ShapeStyle.SNOW -> R.string.style_snow
             ShapeStyle.FASTFETCH -> R.string.style_fastfetch
-            ShapeStyle.ANDROID_LOGO -> R.string.style_android_logo
             ShapeStyle.WAVES -> R.string.style_waves
             ShapeStyle.LOCK_HOME -> R.string.style_lock_home
             ShapeStyle.PHOTO -> R.string.style_photo
+            ShapeStyle.BUBBLES -> R.string.style_bubbles
+            ShapeStyle.NOTHING_GLYPHS -> R.string.style_nothing
+            ShapeStyle.NOTHING_PUCK -> R.string.style_nothing_puck
+            ShapeStyle.TESSERACT -> R.string.style_tesseract
+            ShapeStyle.SCENE_PAIR -> R.string.style_scene_pair
+            ShapeStyle.TUNNEL -> R.string.style_tunnel
+            ShapeStyle.AI -> R.string.style_ai
+            ShapeStyle.HAND -> R.string.style_hand
         }
     )
 
@@ -723,22 +995,32 @@ class LegacySettingsScreen(private val activity: Activity) {
         }
     )
 
+    private fun glyphColors(): List<Pair<String, Int>> = listOf(
+        activity.getString(R.string.color_white) to 0xFFFFFFFF.toInt(),
+        activity.getString(R.string.color_green) to 0xFF6DFF82.toInt(),
+        activity.getString(R.string.color_amber) to 0xFFFFB23F.toInt(),
+        activity.getString(R.string.color_cyan) to 0xFF6DE8FF.toInt(),
+        activity.getString(R.string.color_pink) to 0xFFFF8BCB.toInt(),
+        activity.getString(R.string.color_violet) to 0xFFB79CFF.toInt()
+    )
+
+    private fun backgroundColors(): List<Pair<String, Int>> = listOf(
+        activity.getString(R.string.color_black) to 0xFF000000.toInt(),
+        activity.getString(R.string.color_dark_gray) to 0xFF0A0F0C.toInt(),
+        activity.getString(R.string.color_dark_blue) to 0xFF101820.toInt(),
+        activity.getString(R.string.color_dark_green) to 0xFF07131A.toInt(),
+        activity.getString(R.string.color_dark_violet) to 0xFF18101E.toInt(),
+        activity.getString(R.string.color_dark_brown) to 0xFF20140A.toInt()
+    )
+
+    private fun languageLabel(language: AppLanguage): String = activity.getString(
+        when (language) {
+            AppLanguage.RUSSIAN -> R.string.language_russian
+            AppLanguage.ENGLISH -> R.string.language_english
+        }
+    )
+
     private companion object {
-        val GLYPH_COLORS = listOf(
-            "Белый" to 0xFFFFFFFF.toInt(),
-            "Зелёный" to 0xFF6DFF82.toInt(),
-            "Янтарный" to 0xFFFFB23F.toInt(),
-            "Голубой" to 0xFF6DE8FF.toInt(),
-            "Розовый" to 0xFFFF8BCB.toInt(),
-            "Фиолетовый" to 0xFFB79CFF.toInt()
-        )
-        val BACKGROUND_COLORS = listOf(
-            "Чёрный" to 0xFF000000.toInt(),
-            "Тёмно-серый" to 0xFF0A0F0C.toInt(),
-            "Тёмно-синий" to 0xFF101820.toInt(),
-            "Тёмно-зелёный" to 0xFF07131A.toInt(),
-            "Тёмно-фиолетовый" to 0xFF18101E.toInt(),
-            "Тёмно-коричневый" to 0xFF20140A.toInt()
-        )
+        const val REQUEST_GOON_IMAGE = 7401
     }
 }

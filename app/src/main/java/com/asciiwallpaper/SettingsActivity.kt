@@ -1,6 +1,7 @@
 package com.asciiwallpaper
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,10 @@ import android.os.Bundle
 class SettingsActivity : Activity() {
     private var legacySettings: LegacySettingsScreen? = null
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrapWithSaved(newBase))
+    }
+
     override fun onStart() {
         super.onStart()
         AppUiState.setSettingsVisible(true)
@@ -24,6 +29,12 @@ class SettingsActivity : Activity() {
     override fun onPause() {
         legacySettings?.persist()
         super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        legacySettings?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {

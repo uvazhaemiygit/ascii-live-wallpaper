@@ -66,6 +66,10 @@ class FastfetchRenderer(private val context: Context?) {
         isAntiAlias = true
         style = Paint.Style.FILL
     }
+    private val pixelFillPaint = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
 
     private var cachedInfoAt = 0L
     private var cachedCharging = false
@@ -79,7 +83,8 @@ class FastfetchRenderer(private val context: Context?) {
         glyphColorArgb: Int,
         backgroundColorArgb: Int,
         symbolStyle: SymbolStyle,
-        charging: Boolean
+        charging: Boolean,
+        pixelFillEnabled: Boolean = false
     ) {
         canvas.drawColor(backgroundColorArgb)
         val info = infoLines(charging)
@@ -121,6 +126,11 @@ class FastfetchRenderer(private val context: Context?) {
             (AndroidAsciiArt.WIDTH * cellWidth) * 0.5f
 
         for (line in AndroidAsciiArt.LINES) {
+            if (pixelFillEnabled) {
+                drawTextPixelFill(
+                    canvas, line, artX, baseline, cellWidth, lineHeight
+                )
+            }
             if (symbolStyle == SymbolStyle.NOTHING) {
                 drawArtDots(canvas, line, artX, baseline, cellWidth, lineHeight, glyphColorArgb)
             } else {
@@ -131,6 +141,8 @@ class FastfetchRenderer(private val context: Context?) {
 
         baseline += lineHeight * 0.25f
         val title = fit("ANDROID // FASTFETCH", gridColumns)
+        // Pixel fill is intentionally limited to the Android logo above.
+        // Text lines stay unfilled so the info block remains readable.
         canvas.drawText(title, left, baseline, textPaint)
         baseline += lineHeight
         val rule = fit("-".repeat(gridColumns.coerceAtMost(64)), gridColumns)
@@ -141,8 +153,49 @@ class FastfetchRenderer(private val context: Context?) {
         baseline += lineHeight
 
         for (line in info) {
-            canvas.drawText(fit(line, gridColumns), left, baseline, textPaint)
+            val fitted = fit(line, gridColumns)
+            canvas.drawText(fitted, left, baseline, textPaint)
             baseline += lineHeight
+        }
+    }
+
+    /**
+     * Pixel-fill for the direct-text fastfetch renderer. Unlike the ASCII
+     * filter there is no scene luminance grid here, so the visual density of
+     * each character is used as its brightness. Empty cells stay untouched.
+     */
+    private fun drawTextPixelFill(
+        canvas: Canvas,
+        line: String,
+        x: Float,
+        baseline: Float,
+        cellWidth: Float,
+        lineHeight: Float
+    ) {
+        val top = baseline - lineHeight * 0.86f
+        val bottom = baseline + lineHeight * 0.14f
+        for (index in line.indices) {
+            val char = line[index]
+            if (char == ' ') continue
+            val brightness = when (char) {
+                '@', '#', 'M', 'W', '8', 'B' -> 255
+                '%', '*', 'N', 'm', 'd', 'H', 'K' -> 220
+                '+', '=', 'o', 'O', '0', 'y', 'h', 'A', 'X' -> 180
+                ':', ';' -> 125
+                '.', '\'', '`', '-', '_', '|' -> 70
+                else -> 150
+            }
+            val target = 8 + (brightness * (191 - 8) + 127) / 255
+            pixelFillPaint.color = (0xFF shl 24) or
+                (target shl 16) or (target shl 8) or target
+            val cellLeft = x + index * cellWidth
+            canvas.drawRect(
+                cellLeft,
+                top,
+                cellLeft + cellWidth + 0.5f,
+                bottom,
+                pixelFillPaint
+            )
         }
     }
 

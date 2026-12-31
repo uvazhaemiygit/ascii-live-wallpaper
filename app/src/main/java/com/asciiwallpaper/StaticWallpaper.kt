@@ -111,7 +111,7 @@ object StaticWallpaper {
                 "${appContext.packageName}.fileprovider",
                 file
             )
-            openPickerIntent(appContext, uri)
+            openPickerIntent(context, uri)
         }
     }
 
@@ -134,7 +134,11 @@ object StaticWallpaper {
                 width = width,
                 height = height,
                 timeNanos = System.nanoTime(),
-                newSettings = settings
+                // A static snapshot is a single frame, so the live karaoke
+                // overlay and the HAND composition shift stay disabled: the
+                // exported picture is deterministic and never starts an
+                // online lyrics lookup on its own.
+                newSettings = settings.copy(lyricsEnabled = false)
             )
         } catch (t: Throwable) {
             bitmap.recycle()

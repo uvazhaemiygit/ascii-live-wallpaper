@@ -11,12 +11,12 @@
         tools:overrideLibrary="androidx.activity.compose,androidx.compose.animation,androidx.compose.animation.core,androidx.compose.foundation,androidx.compose.foundation.layout,androidx.compose.material.icons,androidx.compose.material.ripple,androidx.compose.material3,androidx.compose.runtime,androidx.compose.runtime.saveable,androidx.compose.ui,androidx.compose.ui.geometry,androidx.compose.ui.graphics,androidx.compose.ui.text,androidx.compose.ui.unit,androidx.compose.ui.util,androidx.lifecycle.runtime.compose" />
 
     <!--
-        The optional real spectrum uses Android's Visualizer effect, not an
-        AudioRecord or microphone capture. The platform additionally requires
-        RECORD_AUDIO for any visualizer, and MODIFY_AUDIO_SETTINGS for the
-        global output mix. The user grants RECORD_AUDIO only after enabling the
-        opt-in switch in the WAVES settings; without it the procedural fallback
-        is used.
+        The optional real spectrum and Nothing 2a/3a music loudness use Android's
+        Visualizer effect, not an AudioRecord or microphone capture. The
+        platform additionally requires RECORD_AUDIO for any visualizer, and
+        MODIFY_AUDIO_SETTINGS for the global output mix. The user grants
+        RECORD_AUDIO only after enabling the opt-in switch in the WAVES or
+        Nothing 2a/3a settings; without it the fallback animation is used.
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -24,6 +24,10 @@
          disable translucent widgets over live wallpapers. Normal permission,
          granted automatically at install time. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Used only when the opt-in HAND/NOTHING lyrics toggle is enabled, to
+         fetch synced lyrics for the currently playing track. No other scene
+         makes network requests. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Playback visualization does not need microphone hardware. -->
     <uses-feature
@@ -75,6 +79,18 @@
             The wallpaper intent-filter and metadata register the service with
             the system live wallpaper picker.
         -->
+        <!-- Opt-in media metadata/album art source for the HAND style. The
+             user enables notification access explicitly in system settings. -->
+        <service
+            android:name=".MusicNotificationListener"
+            android:exported="true"
+            android:label="@string/hand_music_service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".AsciiWallpaperService"
             android:exported="true"

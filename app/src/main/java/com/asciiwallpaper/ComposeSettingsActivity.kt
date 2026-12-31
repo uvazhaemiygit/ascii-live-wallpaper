@@ -1,5 +1,6 @@
 package com.asciiwallpaper
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,6 +14,10 @@ import androidx.compose.ui.platform.LocalContext
  * Android 4.4 uses [SettingsActivity] and the classic View-based screen.
  */
 class ComposeSettingsActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrapWithSaved(newBase))
+    }
 
     override fun onStart() {
         super.onStart()
@@ -48,6 +53,9 @@ class ComposeSettingsActivity : ComponentActivity() {
                     },
                     onInstallWallpaper = {
                         WallpaperPicker.open(this@ComposeSettingsActivity)
+                    },
+                    onLanguageChanged = {
+                        recreate()
                     }
                 )
             }

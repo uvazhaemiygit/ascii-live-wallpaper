@@ -34,9 +34,15 @@ object PhotoAsciiStore {
 
     private val cachedRevisions = IntArray(MediaSlot.entries.size) { Int.MIN_VALUE }
     private val cachedBitmaps = arrayOfNulls<Bitmap>(MediaSlot.entries.size)
+    private val cachedColorRevisions = IntArray(MediaSlot.entries.size) { Int.MIN_VALUE }
+    private val cachedColorBitmaps = arrayOfNulls<Bitmap>(MediaSlot.entries.size)
+    private const val MAX_COLOR_SIDE = 720
 
     fun file(context: Context, slot: MediaSlot = MediaSlot.MAIN): File =
         File(context.filesDir, fileName(slot))
+
+    fun colorFile(context: Context, slot: MediaSlot = MediaSlot.MAIN): File =
+        File(context.filesDir, colorFileName(slot))
 
     fun hasPhoto(context: Context, slot: MediaSlot = MediaSlot.MAIN): Boolean =
         file(context, slot).isFile
@@ -46,8 +52,12 @@ object PhotoAsciiStore {
         val index = slot.ordinal
         cachedRevisions[index] = Int.MIN_VALUE
         cachedBitmaps[index] = null
+        cachedColorRevisions[index] = Int.MIN_VALUE
+        cachedColorBitmaps[index] = null
         val target = file(context, slot)
         if (target.exists()) target.delete()
+        val colorTarget = colorFile(context, slot)
+        if (colorTarget.exists()) colorTarget.delete()
     }
 
     /**
@@ -62,14 +72,25 @@ object PhotoAsciiStore {
     ): Int? {
         val decoded = decodeOriented(context, uri) ?: return null
         var grayscale: Bitmap? = null
+        var colorCopy: Bitmap? = null
         val target = file(context, slot)
         val temporary = File(context.filesDir, "${fileName(slot)}.tmp")
+        val colorTarget = colorFile(context, slot)
+        val colorTemporary = File(context.filesDir, "${colorFileName(slot)}.tmp")
 
         return try {
             grayscale = toGrayscale(decoded)
+            colorCopy = toColorCopy(decoded)
             FileOutputStream(temporary).use { output ->
                 if (!grayscale.compress(Bitmap.CompressFormat.PNG, 100, output)) {
                     Log.w(TAG, "PNG compression failed")
+                    return null
+                }
+                output.flush()
+            }
+            FileOutputStream(colorTemporary).use { output ->
+                if (!colorCopy.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                    Log.w(TAG, "Colour PNG compression failed")
                     return null
                 }
                 output.flush()
@@ -83,6 +104,11 @@ object PhotoAsciiStore {
                 Log.w(TAG, "Cannot install photo source")
                 return null
             }
+            if (colorTarget.exists()) colorTarget.delete()
+            if (!colorTemporary.renameTo(colorTarget)) {
+                Log.w(TAG, "Cannot install colour photo copy")
+                return null
+            }
 
             // A still photo and an animated clip are mutually exclusive in
             // the same slot, but the other lock/home slot must stay intact.
@@ -94,14 +120,18 @@ object PhotoAsciiStore {
             val index = slot.ordinal
             cachedRevisions[index] = revision
             cachedBitmaps[index] = grayscale
+            cachedColorRevisions[index] = revision
+            cachedColorBitmaps[index] = colorCopy
             revision
         } catch (t: Throwable) {
             Log.w(TAG, "Photo import failed", t)
             null
         } finally {
             if (grayscale !== cachedBitmaps[slot.ordinal]) grayscale?.recycle()
+            if (colorCopy !== cachedColorBitmaps[slot.ordinal]) colorCopy?.recycle()
             decoded.recycle()
             if (temporary.exists()) temporary.delete()
+            if (colorTemporary.exists()) colorTemporary.delete()
         }
     }
 
@@ -134,10 +164,58 @@ object PhotoAsciiStore {
         return bitmap
     }
 
+    /**
+     * Returns the full-colour copy of a still import. It is stored beside the
+     * grayscale cache and is used by the media-colour toggle and the HAND
+     * style. Older caches created before 1.11 simply return null.
+     */
+    @Synchronized
+    fun loadColor(
+        context: Context,
+        revision: Int,
+        slot: MediaSlot = MediaSlot.MAIN
+    ): Bitmap? {
+        val index = slot.ordinal
+        if (revision == cachedColorRevisions[index]) return cachedColorBitmaps[index]
+
+        val target = colorFile(context, slot)
+        val bitmap = if (target.isFile) {
+            try {
+                BitmapFactory.decodeFile(target.absolutePath)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        cachedColorRevisions[index] = revision
+        cachedColorBitmaps[index] = bitmap
+        return bitmap
+    }
+
     private fun fileName(slot: MediaSlot): String = when (slot) {
         MediaSlot.MAIN -> FILE_NAME
         MediaSlot.LOCK -> "photo_source_lock.png"
         MediaSlot.HOME -> "photo_source_home.png"
+        MediaSlot.HAND -> "photo_source_hand.png"
+    }
+
+    private fun colorFileName(slot: MediaSlot): String = when (slot) {
+        MediaSlot.MAIN -> "photo_color.png"
+        MediaSlot.LOCK -> "photo_color_lock.png"
+        MediaSlot.HOME -> "photo_color_home.png"
+        MediaSlot.HAND -> "photo_color_hand.png"
+    }
+
+    private fun toColorCopy(source: Bitmap): Bitmap {
+        val longSide = max(source.width, source.height)
+        if (longSide <= MAX_COLOR_SIDE) {
+            return source.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val scale = MAX_COLOR_SIDE.toFloat() / longSide
+        val width = (source.width * scale).roundToInt().coerceAtLeast(1)
+        val height = (source.height * scale).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, width, height, true)
     }
 
     private fun decodeOriented(context: Context, uri: Uri): Bitmap? {

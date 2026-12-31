@@ -2,40 +2,104 @@ package com.asciiwallpaper
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.Locale
 
 /** The procedural ASCII scenes supported by the wallpaper. */
 enum class ShapeStyle(val prefValue: String) {
-    FUSILLI("fusilli"),
-    CUBES("cubes"),
     BIG_CUBE("big_cube"),
     DNA("dna"),
     BLACK_HOLE("black_hole"),
-    DUCK("duck"),
     DONUT("donut"),
     COSMOS("cosmos"),
     SNOW("snow"),
     FASTFETCH("fastfetch"),
-    ANDROID_LOGO("android_logo"),
     WAVES("waves"),
     LOCK_HOME("lock_home"),
-    PHOTO("photo");
+    PHOTO("photo"),
+    BUBBLES("bubbles"),
+    NOTHING_GLYPHS("nothing_glyphs"),
+    NOTHING_PUCK("nothing_puck"),
+    TESSERACT("tesseract"),
+    SCENE_PAIR("scene_pair"),
+    TUNNEL("tunnel"),
+    AI("ai"),
+    HAND("hand");
 
     /**
-     * The first two styles are deliberately two separate objects, so unlocking
-     * swaps their corners. The newer compositions own the whole screen and use
-     * a different unlock animation instead.
+     * The old paired-corner styles (Fusilli and Cubes) were removed in 1.11.
+     * The property stays false so older call sites remain harmless.
      */
     val usesCornerSwap: Boolean
-        get() = this == FUSILLI || this == CUBES
+        get() = false
 
     companion object {
+        /** Animated styles that can be assigned to the lock and home sides. */
+        val scenePickerOptions: List<ShapeStyle> = listOf(
+            BIG_CUBE,
+            DNA,
+            BLACK_HOLE,
+            DONUT,
+            COSMOS,
+            SNOW,
+            WAVES,
+            BUBBLES,
+            NOTHING_GLYPHS,
+            NOTHING_PUCK,
+            TESSERACT,
+            TUNNEL,
+            AI
+        )
+
         fun fromValue(value: String?): ShapeStyle = when (value) {
-            // 1.8.0 briefly had a separate 3D robot style. Keep upgrading
-            // users on the static Android ASCII scene instead of falling back
-            // to an unrelated first style.
-            "android_3d" -> ANDROID_LOGO
-            else -> entries.firstOrNull { it.prefValue == value } ?: FUSILLI
+            // Removed styles migrate to the nearest surviving scene instead
+            // of silently falling back to an unrelated first item.
+            "fusilli", "cubes", "duck" -> BIG_CUBE
+            "aquarium" -> BUBBLES
+            "android_logo", "android_3d" -> FASTFETCH
+            else -> entries.firstOrNull { it.prefValue == value } ?: BIG_CUBE
         }
+    }
+}
+
+/**
+ * Three intentionally different stroke weights for the Nothing glyphs.
+ *
+ * THIN is the original outline. THICK is 1.5x THIN and EXTRA_THICK is 2x
+ * THIN; the glyphs of either Nothing scene always use the selected weight
+ * together.
+ */
+/** Interface language selected at the bottom of the settings screen. */
+enum class AppLanguage(val prefValue: String, val locale: Locale) {
+    RUSSIAN("ru", Locale("ru", "RU")),
+    ENGLISH("en", Locale.ENGLISH);
+
+    companion object {
+        fun fromValue(value: String?): AppLanguage =
+            entries.firstOrNull { it.prefValue == value } ?: RUSSIAN
+    }
+}
+
+enum class NothingGlyphWeight(val prefValue: String) {
+    THIN("thin"),
+    THICK("thick"),
+    EXTRA_THICK("extra_thick");
+
+    companion object {
+        fun fromValue(value: String?): NothingGlyphWeight =
+            entries.firstOrNull { it.prefValue == value } ?: THIN
+    }
+}
+
+/** Selectable idle animation for the Nothing glyph scene. */
+enum class NothingIdleMode(val prefValue: String) {
+    CYCLE("cycle"),
+    WAVE("wave"),
+    BREATH("breath"),
+    REST("rest");
+
+    companion object {
+        fun fromValue(value: String?): NothingIdleMode =
+            entries.firstOrNull { it.prefValue == value } ?: CYCLE
     }
 }
 
@@ -77,12 +141,13 @@ enum class PhotoFit(val prefValue: String) {
 enum class MediaSlot(val suffix: String) {
     MAIN(""),
     LOCK("_lock"),
-    HOME("_home")
+    HOME("_home"),
+    HAND("_hand")
 }
 
 /** Immutable snapshot of everything the wallpaper renderer needs. */
 data class WallpaperSettings(
-    val style: ShapeStyle = ShapeStyle.FUSILLI,
+    val style: ShapeStyle = ShapeStyle.BIG_CUBE,
     val columns: Int = 96,
     val speedDegPerSec: Float = 9f,
     val symbolStyle: SymbolStyle = SymbolStyle.ASCII,
@@ -120,6 +185,36 @@ data class WallpaperSettings(
      * elsewhere. The default is one minute.
      */
     val starLifetimeSeconds: Int = DEFAULT_STAR_LIFETIME_SECONDS,
+    /** Fill the cell behind every visible glyph according to its brightness. */
+    val pixelFillEnabled: Boolean = false,
+    /** Use the original colours of imported image/video media for glyphs and fills. */
+    val mediaColorEnabled: Boolean = false,
+    /** Number of travelling pulses in the AI wire-tangle scene (5..50). */
+    val aiSparkCount: Int = DEFAULT_AI_SPARK_COUNT,
+    /** Colour of the coloured pieces running along the AI wires. */
+    val aiPulseColorArgb: Int = DEFAULT_AI_PULSE_COLOR,
+    /** Opt-in album art and track metadata for the HAND style. */
+    val musicMetadataEnabled: Boolean = false,
+    /**
+     * Opt-in online synced-lyrics subtitles for the HAND and NOTHING (main
+     * glyph) styles. Only active while music metadata and playback position
+     * are available from the notification listener.
+     */
+    val lyricsEnabled: Boolean = false,
+    /**
+     * Allow HAND subtitles on the lock screen. Off by default: the locked
+     * HAND stays in its tilted corner composition until the user opts in.
+     * NOTHING (main glyph) always shows subtitles on the lock screen when
+     * [lyricsEnabled] is on and playback is running.
+     */
+    val lyricsOnLockScreen: Boolean = false,
+    /**
+     * Show HAND subtitles on the home screen (unlocked). On by default.
+     * When off, unlocking hides the subtitle block and lets the hands and
+     * cover glide smoothly back to their normal centred composition.
+     * NOTHING (main glyph) is unaffected by this toggle.
+     */
+    val lyricsOnHomeScreen: Boolean = true,
     /** Number of falling snowflakes in the Snow scene. */
     val snowCount: Int = DEFAULT_SNOW_COUNT,
     /** Snowflake radius, where 100 % is the hand-tuned default. */
@@ -127,10 +222,11 @@ data class WallpaperSettings(
     /** Snowfall speed, where 100 % is the hand-tuned default. */
     val snowSpeedPercent: Int = DEFAULT_SNOW_SPEED_PERCENT,
     /**
-     * Opt-in real FFT visualization. It uses Android's Visualizer effect on
-     * the global output mix. RECORD_AUDIO is required by the platform, but no
-     * microphone samples are recorded; if the permission or device support is
-     * missing the renderer keeps the procedural fallback.
+     * Opt-in real audio analysis. It uses Android's Visualizer effect on the
+     * global output mix: normalized FFT bands for WAVES and volume-compensated
+     * RMS/loudness for the Nothing 2a/3a right arc. RECORD_AUDIO is required by
+     * the platform, but no microphone samples are recorded; if the permission
+     * or device support is missing the renderer keeps its fallback animation.
      */
     val realSpectrumEnabled: Boolean = false,
     val unlockAnimationEnabled: Boolean = true,
@@ -148,12 +244,33 @@ data class WallpaperSettings(
     val lockMediaAnimated: Boolean = false,
     val homeMediaRevision: Int = 0,
     val homeMediaAnimated: Boolean = false,
+    /** Full-colour centre image used by the HAND style. */
+    val handMediaRevision: Int = 0,
+    val handMediaAnimated: Boolean = false,
     /**
      * Duration of the unlock transition in the lock/home style. The source
      * is first reduced to a coarse pixel grid and then grows back into the
      * home image.
      */
-    val lockHomeTransitionMs: Int = DEFAULT_LOCK_HOME_TRANSITION_MS
+    val lockHomeTransitionMs: Int = DEFAULT_LOCK_HOME_TRANSITION_MS,
+    /** Radial fog overlay. It is applied after the scene and before Goon Corner. */
+    val fogEnabled: Boolean = false,
+    val fogVisibility: Int = DEFAULT_FOG_VISIBILITY,
+    /** Number of rising bubbles in the Bubbles scene. */
+    val bubbleIntensity: Int = DEFAULT_BUBBLE_INTENSITY,
+    val nothingGlyphWeight: NothingGlyphWeight = NothingGlyphWeight.THIN,
+    val nothingIdleMode: NothingIdleMode = NothingIdleMode.CYCLE,
+    /** Procedural scenes shown on the keyguard and launcher by SCENE_PAIR. */
+    val lockScene: ShapeStyle = ShapeStyle.BLACK_HOLE,
+    val homeScene: ShapeStyle = ShapeStyle.BIG_CUBE,
+    /** Optional full-colour photo pinned to a screen corner. */
+    val goonEnabled: Boolean = false,
+    /** 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right. */
+    val goonPosition: Int = 0,
+    val goonSizePercent: Int = DEFAULT_GOON_SIZE_PERCENT,
+    val goonRevision: Int = 0,
+    /** Language of the settings interface. */
+    val appLanguage: AppLanguage = AppLanguage.RUSSIAN
 ) {
     fun sanitized(): WallpaperSettings = copy(
         columns = columns.coerceIn(MIN_COLUMNS, MAX_COLUMNS),
@@ -192,9 +309,37 @@ data class WallpaperSettings(
             MIN_SNOW_SPEED_PERCENT,
             MAX_SNOW_SPEED_PERCENT
         ),
+        aiSparkCount = aiSparkCount.coerceIn(
+            MIN_AI_SPARK_COUNT,
+            MAX_AI_SPARK_COUNT
+        ),
+        aiPulseColorArgb = aiPulseColorArgb or ALPHA_OPAQUE,
         lockHomeTransitionMs = lockHomeTransitionMs.coerceIn(
             MIN_LOCK_HOME_TRANSITION_MS,
             MAX_LOCK_HOME_TRANSITION_MS
+        ),
+        fogVisibility = fogVisibility.coerceIn(
+            MIN_FOG_VISIBILITY,
+            MAX_FOG_VISIBILITY
+        ),
+        bubbleIntensity = bubbleIntensity.coerceIn(
+            MIN_BUBBLE_INTENSITY,
+            MAX_BUBBLE_INTENSITY
+        ),
+        lockScene = if (lockScene in ShapeStyle.scenePickerOptions) {
+            lockScene
+        } else {
+            ShapeStyle.BLACK_HOLE
+        },
+        homeScene = if (homeScene in ShapeStyle.scenePickerOptions) {
+            homeScene
+        } else {
+            ShapeStyle.BIG_CUBE
+        },
+        goonPosition = goonPosition.coerceIn(0, 3),
+        goonSizePercent = goonSizePercent.coerceIn(
+            MIN_GOON_SIZE_PERCENT,
+            MAX_GOON_SIZE_PERCENT
         )
     )
 
@@ -220,6 +365,12 @@ data class WallpaperSettings(
         const val MIN_STAR_LIFETIME_SECONDS = 10
         const val MAX_STAR_LIFETIME_SECONDS = 300
         const val DEFAULT_STAR_LIFETIME_SECONDS = 60
+        const val MIN_AI_SPARK_COUNT = 5
+        const val MAX_AI_SPARK_COUNT = 50
+        const val DEFAULT_AI_SPARK_COUNT = 20
+
+        /** Electric cyan. */
+        const val DEFAULT_AI_PULSE_COLOR = -9574145
         const val MIN_SNOW_COUNT = 20
         const val MAX_SNOW_COUNT = 300
         const val DEFAULT_SNOW_COUNT = 100
@@ -235,6 +386,15 @@ data class WallpaperSettings(
         const val MIN_LOCK_HOME_TRANSITION_MS = 300
         const val MAX_LOCK_HOME_TRANSITION_MS = 3000
         const val DEFAULT_LOCK_HOME_TRANSITION_MS = 900
+        const val MIN_FOG_VISIBILITY = 20
+        const val MAX_FOG_VISIBILITY = 100
+        const val DEFAULT_FOG_VISIBILITY = 65
+        const val MIN_BUBBLE_INTENSITY = 20
+        const val MAX_BUBBLE_INTENSITY = 100
+        const val DEFAULT_BUBBLE_INTENSITY = 60
+        const val MIN_GOON_SIZE_PERCENT = 20
+        const val MAX_GOON_SIZE_PERCENT = 60
+        const val DEFAULT_GOON_SIZE_PERCENT = 32
         const val DEFAULT_FPS = 60
 
         /** Opaque white. */
@@ -287,7 +447,29 @@ object Prefs {
     private const val KEY_LOCK_MEDIA_ANIMATED = "lock_media_animated"
     private const val KEY_HOME_MEDIA_REVISION = "home_media_revision"
     private const val KEY_HOME_MEDIA_ANIMATED = "home_media_animated"
+    private const val KEY_HAND_MEDIA_REVISION = "hand_media_revision"
+    private const val KEY_HAND_MEDIA_ANIMATED = "hand_media_animated"
+    private const val KEY_PIXEL_FILL = "pixel_fill_enabled"
+    private const val KEY_MEDIA_COLOR = "media_color_enabled"
+    private const val KEY_AI_SPARK_COUNT = "ai_spark_count"
+    private const val KEY_AI_PULSE_COLOR = "ai_pulse_color"
+    private const val KEY_MUSIC_METADATA = "music_metadata_enabled"
+    private const val KEY_LYRICS = "lyrics_enabled"
+    private const val KEY_LYRICS_ON_LOCK_SCREEN = "lyrics_on_lock_screen"
+    private const val KEY_LYRICS_ON_HOME_SCREEN = "lyrics_on_home_screen"
     private const val KEY_LOCK_HOME_TRANSITION_MS = "lock_home_transition_ms"
+    private const val KEY_FOG_ENABLED = "fog_enabled"
+    private const val KEY_FOG_VISIBILITY = "fog_visibility"
+    private const val KEY_BUBBLE_INTENSITY = "bubble_intensity"
+    private const val KEY_NOTHING_GLYPH_WEIGHT = "nothing_glyph_weight"
+    private const val KEY_NOTHING_IDLE_MODE = "nothing_idle_mode"
+    private const val KEY_LOCK_SCENE = "lock_scene"
+    private const val KEY_HOME_SCENE = "home_scene"
+    private const val KEY_GOON_ENABLED = "goon_enabled"
+    private const val KEY_GOON_POSITION = "goon_position"
+    private const val KEY_GOON_SIZE_PERCENT = "goon_size_percent"
+    private const val KEY_GOON_REVISION = "goon_revision"
+    private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_CORNER_PHASE = "corner_phase"
 
     /** Preference keys that affect the renderer. Corner state is intentionally excluded. */
@@ -319,7 +501,28 @@ object Prefs {
         KEY_LOCK_MEDIA_ANIMATED,
         KEY_HOME_MEDIA_REVISION,
         KEY_HOME_MEDIA_ANIMATED,
-        KEY_LOCK_HOME_TRANSITION_MS
+        KEY_HAND_MEDIA_REVISION,
+        KEY_HAND_MEDIA_ANIMATED,
+        KEY_PIXEL_FILL,
+        KEY_MEDIA_COLOR,
+        KEY_AI_SPARK_COUNT,
+        KEY_AI_PULSE_COLOR,
+        KEY_MUSIC_METADATA,
+        KEY_LYRICS,
+        KEY_LYRICS_ON_LOCK_SCREEN,
+        KEY_LYRICS_ON_HOME_SCREEN,
+        KEY_LOCK_HOME_TRANSITION_MS,
+        KEY_FOG_ENABLED,
+        KEY_FOG_VISIBILITY,
+        KEY_BUBBLE_INTENSITY,
+        KEY_NOTHING_GLYPH_WEIGHT,
+        KEY_NOTHING_IDLE_MODE,
+        KEY_LOCK_SCENE,
+        KEY_HOME_SCENE,
+        KEY_GOON_ENABLED,
+        KEY_GOON_POSITION,
+        KEY_GOON_SIZE_PERCENT,
+        KEY_GOON_REVISION
     )
 
     fun sharedPreferences(context: Context): SharedPreferences =
@@ -397,9 +600,62 @@ object Prefs {
             lockMediaAnimated = p.getBoolean(KEY_LOCK_MEDIA_ANIMATED, false),
             homeMediaRevision = p.getInt(KEY_HOME_MEDIA_REVISION, 0),
             homeMediaAnimated = p.getBoolean(KEY_HOME_MEDIA_ANIMATED, false),
+            handMediaRevision = p.getInt(KEY_HAND_MEDIA_REVISION, 0),
+            handMediaAnimated = p.getBoolean(KEY_HAND_MEDIA_ANIMATED, false),
+            pixelFillEnabled = p.getBoolean(KEY_PIXEL_FILL, false),
+            mediaColorEnabled = p.getBoolean(KEY_MEDIA_COLOR, false),
+            aiSparkCount = p.getInt(
+                KEY_AI_SPARK_COUNT,
+                WallpaperSettings.DEFAULT_AI_SPARK_COUNT
+            ),
+            aiPulseColorArgb = p.getInt(
+                KEY_AI_PULSE_COLOR,
+                WallpaperSettings.DEFAULT_AI_PULSE_COLOR
+            ),
+            musicMetadataEnabled = p.getBoolean(KEY_MUSIC_METADATA, false),
+            lyricsEnabled = p.getBoolean(KEY_LYRICS, false),
+            lyricsOnLockScreen = p.getBoolean(
+                KEY_LYRICS_ON_LOCK_SCREEN,
+                false
+            ),
+            lyricsOnHomeScreen = p.getBoolean(
+                KEY_LYRICS_ON_HOME_SCREEN,
+                true
+            ),
             lockHomeTransitionMs = p.getInt(
                 KEY_LOCK_HOME_TRANSITION_MS,
                 WallpaperSettings.DEFAULT_LOCK_HOME_TRANSITION_MS
+            ),
+            fogEnabled = p.getBoolean(KEY_FOG_ENABLED, false),
+            fogVisibility = p.getInt(
+                KEY_FOG_VISIBILITY,
+                WallpaperSettings.DEFAULT_FOG_VISIBILITY
+            ),
+            bubbleIntensity = p.getInt(
+                KEY_BUBBLE_INTENSITY,
+                WallpaperSettings.DEFAULT_BUBBLE_INTENSITY
+            ),
+            nothingGlyphWeight = NothingGlyphWeight.fromValue(
+                p.getString(KEY_NOTHING_GLYPH_WEIGHT, null)
+            ),
+            nothingIdleMode = NothingIdleMode.fromValue(
+                p.getString(KEY_NOTHING_IDLE_MODE, null)
+            ),
+            lockScene = ShapeStyle.fromValue(
+                p.getString(KEY_LOCK_SCENE, ShapeStyle.BLACK_HOLE.prefValue)
+            ),
+            homeScene = ShapeStyle.fromValue(
+                p.getString(KEY_HOME_SCENE, ShapeStyle.BIG_CUBE.prefValue)
+            ),
+            goonEnabled = p.getBoolean(KEY_GOON_ENABLED, false),
+            goonPosition = p.getInt(KEY_GOON_POSITION, 0),
+            goonSizePercent = p.getInt(
+                KEY_GOON_SIZE_PERCENT,
+                WallpaperSettings.DEFAULT_GOON_SIZE_PERCENT
+            ),
+            goonRevision = p.getInt(KEY_GOON_REVISION, 0),
+            appLanguage = AppLanguage.fromValue(
+                p.getString(KEY_APP_LANGUAGE, null)
             )
         ).sanitized()
     }
@@ -434,7 +690,29 @@ object Prefs {
             .putBoolean(KEY_LOCK_MEDIA_ANIMATED, clean.lockMediaAnimated)
             .putInt(KEY_HOME_MEDIA_REVISION, clean.homeMediaRevision)
             .putBoolean(KEY_HOME_MEDIA_ANIMATED, clean.homeMediaAnimated)
+            .putInt(KEY_HAND_MEDIA_REVISION, clean.handMediaRevision)
+            .putBoolean(KEY_HAND_MEDIA_ANIMATED, clean.handMediaAnimated)
+            .putBoolean(KEY_PIXEL_FILL, clean.pixelFillEnabled)
+            .putBoolean(KEY_MEDIA_COLOR, clean.mediaColorEnabled)
+            .putInt(KEY_AI_SPARK_COUNT, clean.aiSparkCount)
+            .putInt(KEY_AI_PULSE_COLOR, clean.aiPulseColorArgb)
+            .putBoolean(KEY_MUSIC_METADATA, clean.musicMetadataEnabled)
+            .putBoolean(KEY_LYRICS, clean.lyricsEnabled)
+            .putBoolean(KEY_LYRICS_ON_LOCK_SCREEN, clean.lyricsOnLockScreen)
+            .putBoolean(KEY_LYRICS_ON_HOME_SCREEN, clean.lyricsOnHomeScreen)
             .putInt(KEY_LOCK_HOME_TRANSITION_MS, clean.lockHomeTransitionMs)
+            .putBoolean(KEY_FOG_ENABLED, clean.fogEnabled)
+            .putInt(KEY_FOG_VISIBILITY, clean.fogVisibility)
+            .putInt(KEY_BUBBLE_INTENSITY, clean.bubbleIntensity)
+            .putString(KEY_NOTHING_GLYPH_WEIGHT, clean.nothingGlyphWeight.prefValue)
+            .putString(KEY_NOTHING_IDLE_MODE, clean.nothingIdleMode.prefValue)
+            .putString(KEY_LOCK_SCENE, clean.lockScene.prefValue)
+            .putString(KEY_HOME_SCENE, clean.homeScene.prefValue)
+            .putBoolean(KEY_GOON_ENABLED, clean.goonEnabled)
+            .putInt(KEY_GOON_POSITION, clean.goonPosition)
+            .putInt(KEY_GOON_SIZE_PERCENT, clean.goonSizePercent)
+            .putInt(KEY_GOON_REVISION, clean.goonRevision)
+            .putString(KEY_APP_LANGUAGE, clean.appLanguage.prefValue)
             .apply()
     }
 
